@@ -5,6 +5,30 @@ from dbarchive.cli import CliApp
 from dbarchive.config import Config
 from dbarchive.database import make_database
 from dbarchive.models import ArchiveRecord, ArchiveRunSummary
+from dbarchive.report_generator import ReportGenerator, render_batch_list
+
+
+def _sample_record(batch_id="20260420-Customers-ab12cd34"):
+    return ArchiveRecord(
+        batch_id=batch_id, source_table="Customers", archive_table="Customers_archive",
+        filename="a.csv.gz", path="/tmp/a.csv.gz", start_ts="s", end_ts="e",
+        rows=812, csv_bytes=100000, gz_bytes=46285, ratio=54.0, checksum="abc",
+        created_at="2026-04-20T03:00:00", status="ACTIVE", notes=None,
+    )
+
+
+def test_history_shows_batch_id_as_labeled_field(tmp_path):
+    reporter = ReportGenerator(str(tmp_path / "reports"))
+    out = reporter.render_archive_history([_sample_record()])
+    assert "Batch ID : 20260420-Customers-ab12cd34" in out
+    assert "Table    : Customers" in out
+    assert "Status   : ACTIVE" in out
+
+
+def test_batch_list_shows_batch_id_field():
+    out = render_batch_list([_sample_record("b-xyz")])
+    assert "Batch ID : b-xyz" in out
+    assert render_batch_list([]) == "(no restorable batches)"
 
 
 def _cfg_file(tmp_path):

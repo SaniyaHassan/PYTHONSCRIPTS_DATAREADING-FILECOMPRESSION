@@ -14,6 +14,21 @@ def list_tables(db: Database) -> list[str]:
             "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
         )
         return [r["name"] for r in rows]
+    if db.dialect == "postgresql":  # pragma: no cover - needs PostgreSQL
+        rows = db.query(
+            "SELECT table_name AS name FROM information_schema.tables "
+            "WHERE table_type = 'BASE TABLE' "
+            "AND table_schema NOT IN ('pg_catalog', 'information_schema') "
+            "ORDER BY table_name"
+        )
+        return [r["name"] for r in rows]
+    if db.dialect == "mysql":  # pragma: no cover - needs MySQL
+        rows = db.query(
+            "SELECT table_name AS name FROM information_schema.tables "
+            "WHERE table_type = 'BASE TABLE' AND table_schema = DATABASE() "
+            "ORDER BY table_name"
+        )
+        return [r["name"] for r in rows]
     rows = db.query(  # pragma: no cover - needs SQL Server
         "SELECT s.name + '.' + t.name AS name "
         "FROM sys.tables t JOIN sys.schemas s ON t.schema_id = s.schema_id "
@@ -41,6 +56,31 @@ def describe_table(db: Database, table: str) -> TableInfo:
                 name=row["name"],
                 data_type=row["type"] or "",
                 nullable=(row["notnull"] == 0),
+                is_temporal=is_temporal_type(row["type"] or ""),
+            )
+            for row in info
+        ]
+    elif db.dialect in ("postgresql", "mysql"):  # pragma: no cover - needs a live server
+        parts = table.split(".")
+        table_name = parts[-1]
+        if db.dialect == "postgresql":
+            schema_clause = "table_schema NOT IN ('pg_catalog', 'information_schema')"
+        else:
+            schema_clause = "table_schema = DATABASE()"
+        info = db.query(
+            "SELECT column_name AS name, data_type AS type, is_nullable AS is_nullable "
+            "FROM information_schema.columns "
+            f"WHERE table_name = ? AND {schema_clause} "
+            "ORDER BY ordinal_position",
+            (table_name,),
+        )
+        if not info:
+            raise SchemaError(f"Table {table!r} was not found on the {db.dialect} database.")
+        columns = [
+            ColumnInfo(
+                name=row["name"],
+                data_type=row["type"] or "",
+                nullable=str(row["is_nullable"]).upper() == "YES",
                 is_temporal=is_temporal_type(row["type"] or ""),
             )
             for row in info
@@ -91,7 +131,46 @@ def inspect_database(db: Database) -> dict[str, object]:
             len(db.query(f"PRAGMA index_list({db.quote_ident(table.name)})"))
             for table in tables
         )
-    else:
+    elif db.dialect == "postgresql":  # pragma: no cover - needs PostgreSQL
+        view_count = int(
+            db.query(
+                "SELECT COUNT(*) AS c FROM pg_views "
+                "WHERE schemaname NOT IN ('pg_catalog', 'information_schema')"
+            )[0]["c"]
+        )
+        proc_count = int(
+            db.query(
+                "SELECT COUNT(*) AS c FROM pg_proc p "
+                "JOIN pg_namespace n ON p.pronamespace = n.oid "
+                "WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')"
+            )[0]["c"]
+        )
+        index_count = int(
+            db.query(
+                "SELECT COUNT(*) AS c FROM pg_indexes "
+                "WHERE schemaname NOT IN ('pg_catalog', 'information_schema')"
+            )[0]["c"]
+        )
+    elif db.dialect == "mysql":  # pragma: no cover - needs MySQL
+        view_count = int(
+            db.query(
+                "SELECT COUNT(*) AS c FROM information_schema.views "
+                "WHERE table_schema = DATABASE()"
+            )[0]["c"]
+        )
+        proc_count = int(
+            db.query(
+                "SELECT COUNT(*) AS c FROM information_schema.routines "
+                "WHERE routine_schema = DATABASE()"
+            )[0]["c"]
+        )
+        index_count = int(
+            db.query(
+                "SELECT COUNT(DISTINCT index_name) AS c FROM information_schema.statistics "
+                "WHERE table_schema = DATABASE()"
+            )[0]["c"]
+        )
+    else:  # pragma: no cover - needs SQL Server
         view_count = int(db.query("SELECT COUNT(*) AS c FROM sys.views")[0]["c"])
         proc_count = int(db.query("SELECT COUNT(*) AS c FROM sys.procedures")[0]["c"])
         index_count = int(db.query("SELECT COUNT(*) AS c FROM sys.indexes WHERE object_id > 0")[0]["c"])

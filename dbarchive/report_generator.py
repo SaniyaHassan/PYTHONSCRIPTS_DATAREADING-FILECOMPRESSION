@@ -33,8 +33,29 @@ class ReportGenerator:
             lines.append("(no archive history)")
             return "\n".join(lines)
         for rec in records:
-            lines.append(
-                f"- {rec.batch_id} | {rec.source_table} | rows={rec.rows} | "
-                f"size={human_bytes(rec.gz_bytes)} | status={rec.status}"
-            )
-        return "\n".join(lines)
+            lines.extend(_render_record_block(rec))
+            lines.append("")
+        return "\n".join(lines).rstrip()
+
+
+def _render_record_block(rec: ArchiveRecord) -> list[str]:
+    """One archive rendered as a labeled block with Batch ID on its own line."""
+    return [
+        f"Batch ID : {rec.batch_id}",
+        f"  Table    : {rec.source_table}",
+        f"  Rows     : {rec.rows}",
+        f"  Size     : {human_bytes(rec.gz_bytes)}",
+        f"  Status   : {rec.status}",
+        f"  Created  : {rec.created_at}",
+    ]
+
+
+def render_batch_list(records: list[ArchiveRecord]) -> str:
+    """Compact, copy-friendly list of batches for the restore workflow."""
+    if not records:
+        return "(no restorable batches)"
+    lines = []
+    for rec in records:
+        lines.extend(_render_record_block(rec))
+        lines.append("")
+    return "\n".join(lines).rstrip()

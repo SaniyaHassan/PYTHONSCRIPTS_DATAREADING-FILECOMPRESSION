@@ -22,12 +22,21 @@ from dbarchive.cli import run_cli
 from dbarchive.config import Config
 from dbarchive.database import make_database
 from dbarchive.logger import configure, get_logger
+from dbarchive.wizard import (
+    INSTALL_HINTS,
+    build_config_interactively,
+    select_engine,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
     globals_parser = argparse.ArgumentParser(add_help=False)
-    globals_parser.add_argument("--config", default="sample_config.json", help="Path to JSON config")
-    globals_parser.add_argument("--backend", choices=["demo", "sqlserver"], help="Override the backend")
+    globals_parser.add_argument("--config", help="Path to JSON config (skips interactive engine selection)")
+    globals_parser.add_argument(
+        "--backend",
+        choices=["demo", "sqlite", "sqlserver", "postgresql", "mysql"],
+        help="Override the backend (skips interactive engine selection)",
+    )
     globals_parser.add_argument("--dry-run", action="store_true", help="Preview without writing")
     globals_parser.add_argument("--verbose", action="store_true", help="Debug-level logging")
 
@@ -42,12 +51,22 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _load(args: argparse.Namespace) -> Config:
-    overrides = {}
-    if args.backend:
-        overrides["backend"] = args.backend
+    """Build the Config.
+
+    Non-interactive when ``--config`` or ``--backend`` is given (scripted runs);
+    otherwise prompt for the engine and its connection details before the menu.
+    """
+    if args.config or args.backend:
+        overrides = {}
+        if args.backend:
+            overrides["backend"] = args.backend
+        cfg = Config.from_file(args.config or "sample_config.json", overrides)
+    else:
+        cfg = build_config_interactively(select_engine())
+
     if args.dry_run:
-        overrides["dry_run"] = True
-    return Config.from_file(args.config, overrides)
+        cfg._values["dry_run"] = True
+    return cfg
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -63,7 +82,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         db = make_database(cfg)
     except ArchiveError as exc:
+        backend = cfg.get_str("backend")
+        hint = INSTALL_HINTS.get(backend)
         print(f"Error: {exc.message}", file=sys.stderr)
+        if hint and "(no extra" not in hint:
+            print(f"Install the {backend} driver with:  {hint}", file=sys.stderr)
         return 1
 
     try:

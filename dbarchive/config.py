@@ -11,6 +11,8 @@ DEFAULTS: dict = {
     "backend": "demo",
     "driver": "",
     "server": "",
+    "host": "",
+    "port": "",
     "database": "demo.sqlite",
     "user": "",
     "password": "",
@@ -73,6 +75,73 @@ _SQLSERVER_EXAMPLE = """{
   \"dry_run\": false
 }
 """
+
+_POSTGRES_EXAMPLE = """{
+  \"backend\": \"postgresql\",
+  \"host\": \"localhost\",
+  \"port\": \"5432\",
+  \"database\": \"archivedb\",
+  \"user\": \"postgres\",
+  \"password\": \"REPLACE_ME\",
+  \"archive_location\": \"archives\",
+  \"exports_location\": \"exports\",
+  \"reports_location\": \"reports\",
+  \"archive_history_table\": \"archive_history\",
+  \"catalog_table\": \"archive_catalog\",
+  \"compression_logs_table\": \"compression_logs\",
+  \"compression_type\": \"gzip\",
+  \"export_format\": \"csv\",
+  \"default_threshold_days\": 30,
+  \"log_dir\": \"logs\",
+  \"dry_run\": false
+}
+"""
+
+_MYSQL_EXAMPLE = """{
+  \"backend\": \"mysql\",
+  \"host\": \"localhost\",
+  \"port\": \"3306\",
+  \"database\": \"archivedb\",
+  \"user\": \"root\",
+  \"password\": \"REPLACE_ME\",
+  \"archive_location\": \"archives\",
+  \"exports_location\": \"exports\",
+  \"reports_location\": \"reports\",
+  \"archive_history_table\": \"archive_history\",
+  \"catalog_table\": \"archive_catalog\",
+  \"compression_logs_table\": \"compression_logs\",
+  \"compression_type\": \"gzip\",
+  \"export_format\": \"csv\",
+  \"default_threshold_days\": 30,
+  \"log_dir\": \"logs\",
+  \"dry_run\": false
+}
+"""
+
+_SQLITE_EXAMPLE = """{
+  \"backend\": \"sqlite\",
+  \"database\": \"data.sqlite\",
+  \"archive_location\": \"archives\",
+  \"exports_location\": \"exports\",
+  \"reports_location\": \"reports\",
+  \"archive_history_table\": \"archive_history\",
+  \"catalog_table\": \"archive_catalog\",
+  \"compression_logs_table\": \"compression_logs\",
+  \"compression_type\": \"gzip\",
+  \"export_format\": \"csv\",
+  \"default_threshold_days\": 30,
+  \"log_dir\": \"logs\",
+  \"dry_run\": false
+}
+"""
+
+_EXAMPLES: dict = {
+    "demo": _EXAMPLE,
+    "sqlite": _SQLITE_EXAMPLE,
+    "sqlserver": _SQLSERVER_EXAMPLE,
+    "postgresql": _POSTGRES_EXAMPLE,
+    "mysql": _MYSQL_EXAMPLE,
+}
 
 
 class Config:
@@ -140,5 +209,5 @@ class Config:
 
     @staticmethod
     def write_example(path: str | Path, backend: str = "demo") -> None:
-        content = _SQLSERVER_EXAMPLE if backend == "sqlserver" else _EXAMPLE
+        content = _EXAMPLES.get(backend, _EXAMPLE)
         Path(path).write_text(content, encoding="utf-8")

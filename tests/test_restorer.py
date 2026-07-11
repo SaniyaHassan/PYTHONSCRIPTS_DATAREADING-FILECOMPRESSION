@@ -2,9 +2,10 @@ import gzip
 
 import pytest
 
+from dbarchive import catalog
 from dbarchive.archiver import run_archive_table
 from dbarchive.errors import IntegrityError, RestoreError
-from dbarchive.restorer import restore
+from dbarchive.restorer import restore, restore_before_date
 
 
 def _count(db):
@@ -79,3 +80,45 @@ def test_unknown_mode_raises(demo_db, demo_cfg):
 def test_missing_batch_raises(demo_db, demo_cfg):
     with pytest.raises(RestoreError):
         restore(demo_db, demo_cfg, "does-not-exist", "verify")
+
+
+def _set_created_at(db, cfg, batch_id, value):
+    table = db.quote_ident(cfg.get_str("catalog_table"))
+    db.execute(
+        f"UPDATE {table} SET {db.quote_ident('created_at')} = ? "
+        f"WHERE {db.quote_ident('batch_id')} = ?",
+        (value, batch_id),
+    )
+    db.commit()
+
+
+def test_restore_before_date_only_matches_earlier(demo_db, demo_cfg):
+    old = run_archive_table(demo_db, demo_cfg, "patients", "created_date", keep_source=True, dry_run=False)
+    new = run_archive_table(demo_db, demo_cfg, "visits", "visit_date", keep_source=True, dry_run=False)
+    _set_created_at(demo_db, demo_cfg, old.batch_id, "2026-01-01T00:00:00")
+    _set_created_at(demo_db, demo_cfg, new.batch_id, "2026-12-31T00:00:00")
+
+    results = restore_before_date(demo_db, demo_cfg, "2026-06-01", "verify")
+    restored_ids = {batch_id for batch_id, res, err in results if res is not None}
+    assert restored_ids == {old.batch_id}
+
+
+def test_restore_before_date_continues_past_failure(demo_db, demo_cfg):
+    good = run_archive_table(demo_db, demo_cfg, "patients", "created_date", keep_source=True, dry_run=False)
+    bad = run_archive_table(demo_db, demo_cfg, "visits", "visit_date", keep_source=True, dry_run=False)
+    _set_created_at(demo_db, demo_cfg, good.batch_id, "2026-01-01T00:00:00")
+    _set_created_at(demo_db, demo_cfg, bad.batch_id, "2026-02-01T00:00:00")
+
+    # Corrupt one batch's archive so its checksum gate fires.
+    with gzip.open(bad.path, "wb") as fh:
+        fh.write(b"garbage,data\n1,2\n")
+
+    results = restore_before_date(demo_db, demo_cfg, "2026-06-01", "verify")
+    outcomes = {batch_id: (res, err) for batch_id, res, err in results}
+
+    assert len(results) == 2
+    assert outcomes[good.batch_id][0] is not None and outcomes[good.batch_id][1] is None
+    assert outcomes[bad.batch_id][0] is None and outcomes[bad.batch_id][1] is not None
+    # The checksum gate marked the corrupted batch CORRUPTED, not restored.
+    rec = catalog.get_by_batch_id(demo_db, demo_cfg, bad.batch_id)
+    assert rec.status == "CORRUPTED"

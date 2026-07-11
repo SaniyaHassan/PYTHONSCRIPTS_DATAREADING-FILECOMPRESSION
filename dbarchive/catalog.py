@@ -38,6 +38,30 @@ def _catalog_ddl(db: Database, table: str) -> str:
             "created_at NVARCHAR(40) NOT NULL, status NVARCHAR(20) NOT NULL, "
             "notes NVARCHAR(1000) NULL)"
         )
+    if db.dialect == "postgresql":  # pragma: no cover - needs PostgreSQL
+        return (
+            f"CREATE TABLE IF NOT EXISTS {ident} ("
+            "batch_id VARCHAR(64) NOT NULL PRIMARY KEY, "
+            "source_table VARCHAR(200) NOT NULL, archive_table VARCHAR(200) NOT NULL, "
+            "filename VARCHAR(255) NOT NULL, path VARCHAR(1000) NOT NULL, "
+            "start_ts VARCHAR(40), end_ts VARCHAR(40), rows INTEGER NOT NULL, "
+            "csv_bytes BIGINT NOT NULL, gz_bytes BIGINT NOT NULL, "
+            "ratio NUMERIC(6,2) NOT NULL, checksum VARCHAR(64) NOT NULL, "
+            "created_at VARCHAR(40) NOT NULL, status VARCHAR(20) NOT NULL, "
+            "notes VARCHAR(1000))"
+        )
+    if db.dialect == "mysql":  # pragma: no cover - needs MySQL
+        return (
+            f"CREATE TABLE IF NOT EXISTS {ident} ("
+            "batch_id VARCHAR(64) NOT NULL PRIMARY KEY, "
+            "source_table VARCHAR(200) NOT NULL, archive_table VARCHAR(200) NOT NULL, "
+            "filename VARCHAR(255) NOT NULL, path VARCHAR(1000) NOT NULL, "
+            "start_ts VARCHAR(40), end_ts VARCHAR(40), `rows` INT NOT NULL, "
+            "csv_bytes BIGINT NOT NULL, gz_bytes BIGINT NOT NULL, "
+            "ratio DECIMAL(6,2) NOT NULL, checksum VARCHAR(64) NOT NULL, "
+            "created_at VARCHAR(40) NOT NULL, status VARCHAR(20) NOT NULL, "
+            "notes VARCHAR(1000))"
+        )
     return (
         f"CREATE TABLE IF NOT EXISTS {ident} ("
         "batch_id TEXT NOT NULL PRIMARY KEY, "
@@ -60,6 +84,23 @@ def _logs_ddl(db: Database, table: str) -> str:
             "rows INT NOT NULL, csv_bytes BIGINT NOT NULL, gz_bytes BIGINT NOT NULL, "
             "ratio DECIMAL(6,2) NOT NULL, created_at NVARCHAR(40) NOT NULL)"
         )
+    if db.dialect == "postgresql":  # pragma: no cover - needs PostgreSQL
+        return (
+            f"CREATE TABLE IF NOT EXISTS {ident} ("
+            "log_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, "
+            "batch_id VARCHAR(64) NOT NULL, "
+            "source_table VARCHAR(200) NOT NULL, filename VARCHAR(255) NOT NULL, "
+            "rows INTEGER NOT NULL, csv_bytes BIGINT NOT NULL, gz_bytes BIGINT NOT NULL, "
+            "ratio NUMERIC(6,2) NOT NULL, created_at VARCHAR(40) NOT NULL)"
+        )
+    if db.dialect == "mysql":  # pragma: no cover - needs MySQL
+        return (
+            f"CREATE TABLE IF NOT EXISTS {ident} ("
+            "log_id INT AUTO_INCREMENT PRIMARY KEY, batch_id VARCHAR(64) NOT NULL, "
+            "source_table VARCHAR(200) NOT NULL, filename VARCHAR(255) NOT NULL, "
+            "`rows` INT NOT NULL, csv_bytes BIGINT NOT NULL, gz_bytes BIGINT NOT NULL, "
+            "ratio DECIMAL(6,2) NOT NULL, created_at VARCHAR(40) NOT NULL)"
+        )
     return (
         f"CREATE TABLE IF NOT EXISTS {ident} ("
         "log_id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id TEXT NOT NULL, "
@@ -79,6 +120,23 @@ def _history_ddl(db: Database, table: str) -> str:
             "rows_archived INT NOT NULL, action NVARCHAR(20) NOT NULL, "
             "created_at NVARCHAR(40) NOT NULL)"
         )
+    if db.dialect == "postgresql":  # pragma: no cover - needs PostgreSQL
+        return (
+            f"CREATE TABLE IF NOT EXISTS {ident} ("
+            "history_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, "
+            "batch_id VARCHAR(64) NOT NULL, "
+            "source_table VARCHAR(200) NOT NULL, threshold_days NUMERIC(10,2) NOT NULL, "
+            "rows_archived INTEGER NOT NULL, action VARCHAR(20) NOT NULL, "
+            "created_at VARCHAR(40) NOT NULL)"
+        )
+    if db.dialect == "mysql":  # pragma: no cover - needs MySQL
+        return (
+            f"CREATE TABLE IF NOT EXISTS {ident} ("
+            "history_id INT AUTO_INCREMENT PRIMARY KEY, batch_id VARCHAR(64) NOT NULL, "
+            "source_table VARCHAR(200) NOT NULL, threshold_days DECIMAL(10,2) NOT NULL, "
+            "rows_archived INT NOT NULL, action VARCHAR(20) NOT NULL, "
+            "created_at VARCHAR(40) NOT NULL)"
+        )
     return (
         f"CREATE TABLE IF NOT EXISTS {ident} ("
         "history_id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id TEXT NOT NULL, "
@@ -91,6 +149,20 @@ def _table_exists(db: Database, table: str) -> bool:
     if db.dialect == "sqlite":
         return bool(
             db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,))
+        )
+    if db.dialect == "postgresql":  # pragma: no cover - needs PostgreSQL
+        return bool(
+            db.query(
+                "SELECT 1 FROM information_schema.tables WHERE table_name = ?", (table,)
+            )
+        )
+    if db.dialect == "mysql":  # pragma: no cover - needs MySQL
+        return bool(
+            db.query(
+                "SELECT 1 FROM information_schema.tables "
+                "WHERE table_schema = DATABASE() AND table_name = ?",
+                (table,),
+            )
         )
     return bool(  # pragma: no cover - needs SQL Server
         db.query("SELECT 1 FROM sys.tables WHERE name = ?", (table,))

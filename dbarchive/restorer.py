@@ -24,7 +24,7 @@ from . import catalog
 from .compressor import decompress
 from .config import Config
 from .database import Database
-from .errors import IntegrityError, RestoreError
+from .errors import ArchiveError, IntegrityError, RestoreError
 from .exporter import read_csv
 from .inspector import describe_table
 from .logger import get_logger
@@ -168,13 +168,17 @@ def restore(db: Database, cfg: Config, batch_id: str, mode: str, *, created_date
             source = describe_table(db, rec.source_table)
             temp_table = f"{rec.source_table.split('.')[-1]}_restore_{rec.batch_id[-8:]}"
             db.execute(f"DROP TABLE IF EXISTS {db.quote_ident(temp_table)}")
-            db.execute(
-                f"CREATE TABLE {db.quote_ident(temp_table)} AS "
-                f"SELECT * FROM {db.qualify(rec.source_table)} WHERE 1 = 0"
-            ) if db.dialect == "sqlite" else db.execute(  # pragma: no cover
-                f"SELECT * INTO {db.quote_ident(temp_table)} "
-                f"FROM {db.qualify(rec.source_table)} WHERE 1 = 0"
-            )
+            if db.dialect == "sqlserver":  # pragma: no cover - needs SQL Server
+                db.execute(
+                    f"SELECT * INTO {db.quote_ident(temp_table)} "
+                    f"FROM {db.qualify(rec.source_table)} WHERE 1 = 0"
+                )
+            else:
+                # CREATE TABLE ... AS SELECT is valid on SQLite, PostgreSQL, and MySQL.
+                db.execute(
+                    f"CREATE TABLE {db.quote_ident(temp_table)} AS "
+                    f"SELECT * FROM {db.qualify(rec.source_table)} WHERE 1 = 0"
+                )
             inserted = _insert_into(db, temp_table, source.column_names, header, rows)
             db.commit()
             catalog.update_status(db, cfg, batch_id, "RESTORED",
@@ -198,3 +202,39 @@ def restore(db: Database, cfg: Config, batch_id: str, mode: str, *, created_date
                              detail=detail)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def restore_before_date(
+    db: Database,
+    cfg: Config,
+    cutoff_date: str,
+    mode: str,
+    *,
+    source_table: str | None = None,
+) -> list[tuple[str, RestoreResult | None, str | None]]:
+    """Restore every ACTIVE archive created before *cutoff_date*, one batch at a time.
+
+    Each batch goes through the normal checksum-gated ``restore()`` — the safety
+    check is never weakened for the bulk path. Mirrors archiver's philosophy: one
+    bad batch never stops the run. Returns a
+    ``(batch_id, RestoreResult | None, error_message | None)`` triple per matched
+    batch so the caller can print a full summary instead of aborting on the first
+    failure.
+    """
+    filters: dict = {"status": "ACTIVE"}
+    if source_table:
+        filters["source_table"] = source_table
+    records = catalog.query_catalog(db, cfg, filters)
+
+    cutoff = str(cutoff_date).strip()
+    matched = [rec for rec in records if str(rec.created_at) < cutoff]
+
+    results: list[tuple[str, RestoreResult | None, str | None]] = []
+    for rec in matched:
+        try:
+            result = restore(db, cfg, rec.batch_id, mode)
+            results.append((rec.batch_id, result, None))
+        except ArchiveError as exc:
+            log.error("Bulk restore: batch %s failed: %s", rec.batch_id, exc.message)
+            results.append((rec.batch_id, None, exc.message))
+    return results

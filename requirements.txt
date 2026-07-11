@@ -1,7 +1,17 @@
-# Core runtime dependency (SQL Server backend). The offline SQLite demo backend
-# and the full test suite need nothing beyond the Python standard library, so
-# they run even if this driver is not installed.
-pyodbc>=5.0.0
-
-# Test framework.
+# Test framework — required.
 pytest>=8.0.0
+
+# Database drivers are OPTIONAL and per-engine. The SQLite backends (demo and
+# real file) and the full test suite need nothing beyond the Python standard
+# library, so `pip install -r requirements.txt` works with zero drivers.
+#
+# Install only the driver for the engine you actually point the app at:
+#
+#   Microsoft SQL Server:  pip install pyodbc            (plus OS-level ODBC Driver 18 for SQL Server)
+#   PostgreSQL:            pip install psycopg2-binary
+#   MySQL:                 pip install pymysql
+#   SQLite:                nothing extra needed
+#
+# Each driver is imported lazily inside its backend, so a missing driver only
+# matters if that engine is selected — and then the CLI prints the exact
+# install command instead of a traceback.

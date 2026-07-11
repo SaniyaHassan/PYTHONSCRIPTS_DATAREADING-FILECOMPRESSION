@@ -1,14 +1,19 @@
-"""The database abstraction and its two backends.
+"""The database abstraction and its backends.
 
-One ``Database`` interface hides the dialect. Both backends accept ``?``
-placeholders and return rows as plain dicts, so every module above this file is
-dialect-neutral — it never learns whether it is talking to SQL Server or SQLite.
+One ``Database`` interface hides the dialect. Every backend accepts ``?``
+placeholders and returns rows as plain dicts, so every module above this file is
+dialect-neutral — it never learns which engine it is talking to.
 
 - ``SqliteDemoDatabase`` needs nothing beyond the standard library and can seed a
   realistic hospital schema, so the whole pipeline runs with zero external
-  services.
-- ``SqlServerDatabase`` imports ``pyodbc`` lazily, so importing this module (and
-  running the demo) never requires the ODBC driver to be present.
+  services. ``SqliteDatabase`` is the same plumbing pointed at a real file with
+  no seeding.
+- ``SqlServerDatabase`` (pyodbc), ``PostgresDatabase`` (psycopg2), and
+  ``MySqlDatabase`` (pymysql) each import their driver lazily, so importing this
+  module never requires any of those drivers to be present. PostgreSQL and MySQL
+  drivers use ``%s`` placeholders, so those two backends translate this
+  codebase's ``?`` placeholders to ``%s`` at the driver boundary — nothing above
+  this file ever sees ``%s``.
 """
 
 from __future__ import annotations
@@ -74,6 +79,9 @@ class Database(ABC):
             )
         if self.dialect == "sqlserver":
             return f"[{name}]"
+        if self.dialect == "mysql":
+            return f"`{name}`"
+        # postgresql and sqlite both use ANSI double quotes.
         return f'"{name}"'
 
     def qualify(self, table: str) -> str:
@@ -86,8 +94,20 @@ class Database(ABC):
         return "(" + ", ".join(["?"] * n) + ")"
 
 
-class SqliteDemoDatabase(Database):
-    """Offline demo backend on SQLite. Seeds a hospital-style schema."""
+def translate_placeholders(sql: str) -> str:
+    """Rewrite this codebase's ``?`` placeholders into ``%s`` for DB-API drivers
+    that use pyformat/format paramstyle (psycopg2, pymysql).
+
+    Those drivers also treat a literal ``%`` as the start of a format spec, so
+    any pre-existing ``%`` must be doubled first. This codebase never embeds a
+    literal ``?`` inside a SQL string literal, so a plain positional swap is
+    safe.
+    """
+    return sql.replace("%", "%%").replace("?", "%s")
+
+
+class _SqliteBase(Database):
+    """Shared sqlite3 plumbing for both the demo and the real file backends."""
 
     dialect = "sqlite"
 
@@ -120,7 +140,7 @@ class SqliteDemoDatabase(Database):
 
     def begin(self) -> None:
         # sqlite3 opens an implicit transaction on the first DML; make it explicit
-        # so begin/commit/rollback read the same across both backends.
+        # so begin/commit/rollback read the same across every backend.
         if not self._conn.in_transaction:
             self._conn.execute("BEGIN")
 
@@ -132,6 +152,14 @@ class SqliteDemoDatabase(Database):
 
     def close(self) -> None:
         self._conn.close()
+
+
+class SqliteDatabase(_SqliteBase):
+    """Real file-based SQLite backend — opens the configured path, no seeding."""
+
+
+class SqliteDemoDatabase(_SqliteBase):
+    """Offline demo backend on SQLite. Seeds a hospital-style schema."""
 
     def seed_demo(self, patients: int = 240) -> None:
         """Create and populate the demo schema.
@@ -273,15 +301,148 @@ class SqlServerDatabase(Database):
         self._conn.close()
 
 
+class PostgresDatabase(Database):
+    """Production backend over PostgreSQL via psycopg2 (imported lazily)."""
+
+    dialect = "postgresql"
+
+    def __init__(self, cfg: Config) -> None:
+        try:
+            import psycopg2  # noqa: PLC0415  (lazy: absent driver must not break the demo)
+            import psycopg2.extras  # noqa: PLC0415
+        except ImportError as exc:
+            raise DatabaseError(
+                "The PostgreSQL backend needs psycopg2. Install it with "
+                "'pip install psycopg2-binary', or use --backend demo."
+            ) from exc
+
+        self._extras = psycopg2.extras
+        port = cfg.get_str("port") or "5432"
+        try:
+            self._conn = psycopg2.connect(
+                host=cfg.get_str("host"),
+                port=int(port),
+                dbname=cfg.get_str("database"),
+                user=cfg.get_str("user"),
+                password=cfg.get_str("password"),
+            )
+            self._conn.autocommit = False
+        except psycopg2.Error as exc:  # pragma: no cover - needs a live server
+            raise DatabaseError(f"Could not connect to PostgreSQL: {exc}") from exc
+
+    def query(self, sql: str, params: Sequence = ()) -> list[dict]:  # pragma: no cover
+        cur = self._conn.cursor(cursor_factory=self._extras.RealDictCursor)
+        cur.execute(translate_placeholders(sql), tuple(params))
+        rows = [dict(r) for r in cur.fetchall()]
+        cur.close()
+        return rows
+
+    def execute(self, sql: str, params: Sequence = ()) -> int:  # pragma: no cover
+        cur = self._conn.cursor()
+        cur.execute(translate_placeholders(sql), tuple(params))
+        count = cur.rowcount
+        cur.close()
+        return count
+
+    def executemany(self, sql: str, seq: Sequence[Sequence]) -> int:  # pragma: no cover
+        cur = self._conn.cursor()
+        cur.executemany(translate_placeholders(sql), [tuple(r) for r in seq])
+        count = cur.rowcount
+        cur.close()
+        return count
+
+    def begin(self) -> None:  # pragma: no cover
+        pass  # psycopg2 is already in a transaction under autocommit=False
+
+    def commit(self) -> None:  # pragma: no cover
+        self._conn.commit()
+
+    def rollback(self) -> None:  # pragma: no cover
+        self._conn.rollback()
+
+    def close(self) -> None:  # pragma: no cover
+        self._conn.close()
+
+
+class MySqlDatabase(Database):
+    """Production backend over MySQL via pymysql (imported lazily)."""
+
+    dialect = "mysql"
+
+    def __init__(self, cfg: Config) -> None:
+        try:
+            import pymysql  # noqa: PLC0415  (lazy: absent driver must not break the demo)
+            import pymysql.cursors  # noqa: PLC0415
+        except ImportError as exc:
+            raise DatabaseError(
+                "The MySQL backend needs pymysql. Install it with "
+                "'pip install pymysql', or use --backend demo."
+            ) from exc
+
+        self._cursors = pymysql.cursors
+        port = cfg.get_str("port") or "3306"
+        try:
+            self._conn = pymysql.connect(
+                host=cfg.get_str("host"),
+                port=int(port),
+                database=cfg.get_str("database"),
+                user=cfg.get_str("user"),
+                password=cfg.get_str("password"),
+                autocommit=False,
+            )
+        except pymysql.Error as exc:  # pragma: no cover - needs a live server
+            raise DatabaseError(f"Could not connect to MySQL: {exc}") from exc
+
+    def query(self, sql: str, params: Sequence = ()) -> list[dict]:  # pragma: no cover
+        cur = self._conn.cursor(self._cursors.DictCursor)
+        cur.execute(translate_placeholders(sql), tuple(params))
+        rows = [dict(r) for r in cur.fetchall()]
+        cur.close()
+        return rows
+
+    def execute(self, sql: str, params: Sequence = ()) -> int:  # pragma: no cover
+        cur = self._conn.cursor()
+        cur.execute(translate_placeholders(sql), tuple(params))
+        count = cur.rowcount
+        cur.close()
+        return count
+
+    def executemany(self, sql: str, seq: Sequence[Sequence]) -> int:  # pragma: no cover
+        cur = self._conn.cursor()
+        cur.executemany(translate_placeholders(sql), [tuple(r) for r in seq])
+        count = cur.rowcount
+        cur.close()
+        return count
+
+    def begin(self) -> None:  # pragma: no cover
+        self._conn.begin()
+
+    def commit(self) -> None:  # pragma: no cover
+        self._conn.commit()
+
+    def rollback(self) -> None:  # pragma: no cover
+        self._conn.rollback()
+
+    def close(self) -> None:  # pragma: no cover
+        self._conn.close()
+
+
 def make_database(cfg: Config) -> Database:
     """Return the backend named by ``cfg['backend']``."""
     backend = cfg.get_str("backend")
     if backend == "demo":
         return SqliteDemoDatabase(cfg.get_str("database"))
+    if backend == "sqlite":
+        return SqliteDatabase(cfg.get_str("database"))
     if backend == "sqlserver":
         return SqlServerDatabase(cfg)
+    if backend == "postgresql":
+        return PostgresDatabase(cfg)
+    if backend == "mysql":
+        return MySqlDatabase(cfg)
     raise DatabaseError(
-        f"Unknown backend {backend!r}. Use 'demo' (SQLite) or 'sqlserver'."
+        f"Unknown backend {backend!r}. Use one of: "
+        f"demo, sqlite, sqlserver, postgresql, mysql."
     )
 
 

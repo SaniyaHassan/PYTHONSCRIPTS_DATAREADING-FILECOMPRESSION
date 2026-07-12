@@ -97,7 +97,7 @@ def run_archive_table(
             filename=filename, path=str(gz_path), start_ts=start_ts, end_ts=end_ts,
             rows=count, csv_bytes=0, gz_bytes=0, ratio=0.0,
             checksum="", created_at=now_iso(), status="DRY_RUN",
-            notes="Dry run -- nothing was written.",
+            notes="Dry run -- nothing was written.", archive_column=column,
         )
 
     tmp_csv = cfg.get_path("archive_location") / f".{batch_id}.csv"
@@ -117,6 +117,7 @@ def run_archive_table(
             rows=written, csv_bytes=comp.csv_bytes, gz_bytes=comp.gz_bytes, ratio=comp.ratio,
             checksum=comp.checksum, created_at=now_iso(), status="ACTIVE",
             notes=None if not keep_source else "Source rows retained.",
+            archive_column=column,
         )
 
         catalog.ensure_tables(db, cfg)

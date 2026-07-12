@@ -12,7 +12,7 @@ from .database import Database, make_database
 from .inspector import inspect_database, inspect_database_details
 from .logger import configure, get_logger
 from .report_generator import ReportGenerator, render_batch_list
-from .restorer import restore, restore_before_date, verify
+from .restorer import restore, restore_all, restore_before_date, restore_by_data_date, verify
 from .utils import color_enabled
 
 log = get_logger()
@@ -141,45 +141,36 @@ class CliApp:
     def restore_workflow(self) -> None:
         print("\nRestore Archived Data")
         print("  1) Restore one batch by Batch ID")
-        print("  2) Restore all batches archived before a date")
+        print("  2) Restore the data that was in the database on a given date")
+        print("  3) Restore all batches archived before a date")
+        print("  4) Restore all archived files")
         choice = input("Select an option: ").strip()
         if choice == "2":
+            self.restore_by_data_date_workflow()
+        elif choice == "3":
             self.restore_before_date_workflow()
+        elif choice == "4":
+            self.restore_all_workflow()
         else:
             self.restore_single_workflow()
 
     def _active_batches(self):
         return catalog_mod.query_catalog(self.db, self.cfg, {"status": "ACTIVE"})
 
-    def restore_single_workflow(self) -> None:
-        print("\nRestorable batches:")
-        print(render_batch_list(self._active_batches()))
-        batch_id = input("\nEnter archive batch id: ").strip()
-        mode = input("Restore mode [verify/csv/temp-table/database]: ").strip() or "verify"
-        created_date = input("Enter created date to restore (leave blank for all rows): ").strip()
-        result = restore(self.db, self.cfg, batch_id, mode, created_date=created_date or None)
-        print(f"[{result.status}] {result.detail}")
+    @staticmethod
+    def _ask_mode() -> str:
+        return input("Restore mode [verify/csv/temp-table/database]: ").strip() or "verify"
 
-    def restore_before_date_workflow(self) -> None:
-        cutoff = input("Restore all batches created before (YYYY-MM-DD): ").strip()
-        if not cutoff:
-            print("No cutoff date given; aborting.")
-            return
-        mode = input("Restore mode [verify/csv/temp-table/database]: ").strip() or "verify"
+    @staticmethod
+    def _confirm(count: int) -> bool:
+        answer = input(f"\nProceed to restore {count} batch(es)? [y/N]: ").strip().lower()
+        if answer in ("y", "yes"):
+            return True
+        print("Aborted.")
+        return False
 
-        affected = [
-            rec for rec in self._active_batches() if str(rec.created_at) < cutoff
-        ]
-        print(f"\nBatches that will be restored (created before {cutoff}):")
-        print(render_batch_list(affected))
-        if not affected:
-            return
-        confirm = input(f"\nProceed to restore {len(affected)} batch(es)? [y/N]: ").strip().lower()
-        if confirm not in ("y", "yes"):
-            print("Aborted.")
-            return
-
-        results = restore_before_date(self.db, self.cfg, cutoff, mode)
+    @staticmethod
+    def _print_bulk_results(results) -> None:
         restored = failed = 0
         print()
         for batch_id, result, error in results:
@@ -190,6 +181,68 @@ class CliApp:
                 restored += 1
                 print(f"[{result.status}] {batch_id}: {result.detail}")
         print(f"\nSummary: {restored} restored, {failed} failed (of {len(results)} batches).")
+
+    def restore_single_workflow(self) -> None:
+        print("\nRestorable batches:")
+        print(render_batch_list(self._active_batches()))
+        batch_id = input("\nEnter archive batch id: ").strip()
+        mode = self._ask_mode()
+        created_date = input("Enter created date to restore (leave blank for all rows): ").strip()
+        result = restore(self.db, self.cfg, batch_id, mode, created_date=created_date or None)
+        print(f"[{result.status}] {result.detail}")
+
+    def restore_by_data_date_workflow(self) -> None:
+        """Restore the rows that were created in the source database on one date.
+
+        The date is matched against each archive's recorded source-data span, not
+        against when the archive file was written.
+        """
+        data_date = input("Restore data created on (YYYY-MM-DD): ").strip()
+        if not data_date:
+            print("No date given; aborting.")
+            return
+        mode = self._ask_mode()
+
+        affected = catalog_mod.find_by_data_date(self.db, self.cfg, data_date)
+        print(f"\nArchives holding data from {data_date}:")
+        print(render_batch_list(affected))
+        if not affected:
+            return
+        if not self._confirm(len(affected)):
+            return
+
+        self._print_bulk_results(restore_by_data_date(self.db, self.cfg, data_date, mode))
+
+    def restore_before_date_workflow(self) -> None:
+        cutoff = input("Restore all batches archived before (YYYY-MM-DD): ").strip()
+        if not cutoff:
+            print("No cutoff date given; aborting.")
+            return
+        mode = self._ask_mode()
+
+        affected = [
+            rec for rec in self._active_batches() if str(rec.created_at) < cutoff
+        ]
+        print(f"\nBatches that will be restored (archived before {cutoff}):")
+        print(render_batch_list(affected))
+        if not affected:
+            return
+        if not self._confirm(len(affected)):
+            return
+
+        self._print_bulk_results(restore_before_date(self.db, self.cfg, cutoff, mode))
+
+    def restore_all_workflow(self) -> None:
+        mode = self._ask_mode()
+        affected = self._active_batches()
+        print("\nAll restorable archives:")
+        print(render_batch_list(affected))
+        if not affected:
+            return
+        if not self._confirm(len(affected)):
+            return
+
+        self._print_bulk_results(restore_all(self.db, self.cfg, mode))
 
     def show_configuration(self) -> None:
         print(self.cfg.mask())

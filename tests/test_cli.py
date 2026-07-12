@@ -1,6 +1,7 @@
 import json
 
 import app
+from dbarchive.archiver import run_archive_table
 from dbarchive.cli import CliApp
 from dbarchive.config import Config
 from dbarchive.database import make_database
@@ -102,3 +103,82 @@ def test_archive_prompt_allows_keep_source(tmp_path, monkeypatch, capsys):
     assert "Archived:" in out and "patients" in out
     assert "Skipped:" in out and "visits (no rows older than threshold)" in out
     assert "Failed:" in out and "none" in out
+
+
+def _archived_cli(tmp_path):
+    cfg = Config.from_file(_cfg_file(tmp_path))
+    db = make_database(cfg)
+    db.seed_demo()  # type: ignore[attr-defined]
+    rec = run_archive_table(db, cfg, "patients", "created_date", keep_source=True, dry_run=False)
+    return CliApp(cfg, db), db, rec
+
+
+def test_restore_menu_offers_data_date_and_restore_all(tmp_path, monkeypatch, capsys):
+    cli, db, _ = _archived_cli(tmp_path)
+    try:
+        monkeypatch.setattr("builtins.input", lambda prompt="": "")
+        monkeypatch.setattr(CliApp, "restore_single_workflow", lambda self: None)
+        cli.restore_workflow()
+    finally:
+        db.close()
+
+    out = capsys.readouterr().out
+    assert "Restore the data that was in the database on a given date" in out
+    assert "Restore all archived files" in out
+
+
+def test_restore_by_data_date_workflow_restores_that_day(tmp_path, monkeypatch, capsys):
+    cli, db, rec = _archived_cli(tmp_path)
+    day = str(rec.start_ts)[:10]
+    try:
+        inputs = iter([day, "verify", "y"])
+        monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+        cli.restore_by_data_date_workflow()
+    finally:
+        db.close()
+
+    out = capsys.readouterr().out
+    assert f"Archives holding data from {day}" in out
+    assert rec.batch_id in out
+    assert "1 restored, 0 failed" in out
+
+
+def test_restore_by_data_date_workflow_reports_no_match(tmp_path, monkeypatch, capsys):
+    cli, db, _ = _archived_cli(tmp_path)
+    try:
+        inputs = iter(["1900-01-01", "verify"])
+        monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+        cli.restore_by_data_date_workflow()
+    finally:
+        db.close()
+
+    assert "(no restorable batches)" in capsys.readouterr().out
+
+
+def test_restore_all_workflow_restores_every_active_batch(tmp_path, monkeypatch, capsys):
+    cli, db, rec = _archived_cli(tmp_path)
+    try:
+        inputs = iter(["verify", "y"])
+        monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+        cli.restore_all_workflow()
+    finally:
+        db.close()
+
+    out = capsys.readouterr().out
+    assert "All restorable archives:" in out
+    assert rec.batch_id in out
+    assert "1 restored, 0 failed" in out
+
+
+def test_restore_all_workflow_aborts_without_confirmation(tmp_path, monkeypatch, capsys):
+    cli, db, _ = _archived_cli(tmp_path)
+    try:
+        inputs = iter(["verify", "n"])
+        monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+        cli.restore_all_workflow()
+    finally:
+        db.close()
+
+    out = capsys.readouterr().out
+    assert "Aborted." in out
+    assert "restored, 0 failed" not in out

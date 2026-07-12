@@ -20,8 +20,15 @@ from .models import ArchiveRecord
 _CATALOG_COLUMNS = [
     "batch_id", "source_table", "archive_table", "filename", "path",
     "start_ts", "end_ts", "rows", "csv_bytes", "gz_bytes", "ratio",
-    "checksum", "created_at", "status", "notes",
+    "checksum", "created_at", "status", "notes", "archive_column",
 ]
+
+_ARCHIVE_COLUMN_TYPES = {
+    "sqlserver": "NVARCHAR(200) NULL",
+    "postgresql": "VARCHAR(200)",
+    "mysql": "VARCHAR(200)",
+    "sqlite": "TEXT",
+}
 
 
 def _catalog_ddl(db: Database, table: str) -> str:
@@ -36,7 +43,7 @@ def _catalog_ddl(db: Database, table: str) -> str:
             "rows INT NOT NULL, csv_bytes BIGINT NOT NULL, gz_bytes BIGINT NOT NULL, "
             "ratio DECIMAL(6,2) NOT NULL, checksum NVARCHAR(64) NOT NULL, "
             "created_at NVARCHAR(40) NOT NULL, status NVARCHAR(20) NOT NULL, "
-            "notes NVARCHAR(1000) NULL)"
+            "notes NVARCHAR(1000) NULL, archive_column NVARCHAR(200) NULL)"
         )
     if db.dialect == "postgresql":  # pragma: no cover - needs PostgreSQL
         return (
@@ -48,7 +55,7 @@ def _catalog_ddl(db: Database, table: str) -> str:
             "csv_bytes BIGINT NOT NULL, gz_bytes BIGINT NOT NULL, "
             "ratio NUMERIC(6,2) NOT NULL, checksum VARCHAR(64) NOT NULL, "
             "created_at VARCHAR(40) NOT NULL, status VARCHAR(20) NOT NULL, "
-            "notes VARCHAR(1000))"
+            "notes VARCHAR(1000), archive_column VARCHAR(200))"
         )
     if db.dialect == "mysql":  # pragma: no cover - needs MySQL
         return (
@@ -60,7 +67,7 @@ def _catalog_ddl(db: Database, table: str) -> str:
             "csv_bytes BIGINT NOT NULL, gz_bytes BIGINT NOT NULL, "
             "ratio DECIMAL(6,2) NOT NULL, checksum VARCHAR(64) NOT NULL, "
             "created_at VARCHAR(40) NOT NULL, status VARCHAR(20) NOT NULL, "
-            "notes VARCHAR(1000))"
+            "notes VARCHAR(1000), archive_column VARCHAR(200))"
         )
     return (
         f"CREATE TABLE IF NOT EXISTS {ident} ("
@@ -70,7 +77,8 @@ def _catalog_ddl(db: Database, table: str) -> str:
         "start_ts TEXT, end_ts TEXT, rows INTEGER NOT NULL, "
         "csv_bytes INTEGER NOT NULL, gz_bytes INTEGER NOT NULL, "
         "ratio REAL NOT NULL, checksum TEXT NOT NULL, "
-        "created_at TEXT NOT NULL, status TEXT NOT NULL, notes TEXT)"
+        "created_at TEXT NOT NULL, status TEXT NOT NULL, notes TEXT, "
+        "archive_column TEXT)"
     )
 
 
@@ -169,12 +177,42 @@ def _table_exists(db: Database, table: str) -> bool:
     )
 
 
+def _catalog_column_names(db: Database, table: str) -> set[str]:
+    if db.dialect == "sqlite":
+        rows = db.query(f"PRAGMA table_info({db.quote_ident(table)})")
+        return {str(r["name"]).lower() for r in rows}
+    rows = db.query(  # pragma: no cover - needs a non-SQLite server
+        "SELECT column_name FROM information_schema.columns WHERE table_name = ?",
+        (table,),
+    )
+    return {str(r["column_name"]).lower() for r in rows}
+
+
+def _migrate_catalog(db: Database, table: str) -> None:
+    """Add ``archive_column`` to a catalog table created before it existed.
+
+    Batches archived by the older schema keep a NULL here; the restorer falls
+    back to inferring the column from the archive's own CSV header for those.
+    """
+    if "archive_column" in _catalog_column_names(db, table):
+        return
+    coltype = _ARCHIVE_COLUMN_TYPES.get(db.dialect, "TEXT")
+    db.execute(
+        f"ALTER TABLE {db.quote_ident(table)} "
+        f"ADD {'COLUMN ' if db.dialect != 'sqlserver' else ''}"
+        f"{db.quote_ident('archive_column')} {coltype}"
+    )
+    db.commit()
+
+
 def ensure_tables(db: Database, cfg: Config) -> None:
     catalog = cfg.get_str("catalog_table")
     logs = cfg.get_str("compression_logs_table")
     history = cfg.get_str("archive_history_table")
     if not _table_exists(db, catalog):
         db.execute(_catalog_ddl(db, catalog))
+    else:
+        _migrate_catalog(db, catalog)
     if not _table_exists(db, logs):
         db.execute(_logs_ddl(db, logs))
     if not _table_exists(db, history):
@@ -253,6 +291,30 @@ def query_catalog(db: Database, cfg: Config, filters: dict | None = None) -> lis
 def get_by_batch_id(db: Database, cfg: Config, batch_id: str) -> ArchiveRecord | None:
     rows = query_catalog(db, cfg, {"batch_id": batch_id})
     return rows[0] if rows else None
+
+
+def find_by_data_date(
+    db: Database, cfg: Config, data_date: str, *, status: str | None = "ACTIVE"
+) -> list[ArchiveRecord]:
+    """Every archive whose *source data* spans *data_date* (a YYYY-MM-DD day).
+
+    Selection is on ``start_ts``/``end_ts`` — the min/max of the source rows'
+    own timestamp column — so this answers "which archive holds the data that
+    was in the database that day", not "which archive file was written then".
+    Comparison is on the date prefix, so a batch whose span is stored with a
+    time component still matches the day it starts or ends on.
+    """
+    day = str(data_date).strip()[:10]
+    filters = {"status": status} if status else None
+    matched = []
+    for rec in query_catalog(db, cfg, filters):
+        start = str(rec.start_ts)[:10] if rec.start_ts else None
+        end = str(rec.end_ts)[:10] if rec.end_ts else None
+        if start is None or end is None:
+            continue
+        if start <= day <= end:
+            matched.append(rec)
+    return matched
 
 
 def query_logs(db: Database, cfg: Config, filters: dict | None = None) -> list[dict]:

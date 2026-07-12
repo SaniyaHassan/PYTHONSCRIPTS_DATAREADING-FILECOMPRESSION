@@ -83,6 +83,11 @@ class ArchiveRecord:
     Mutable because ``status`` and ``notes`` change over an archive's life
     (ACTIVE -> RESTORED, or ACTIVE -> CORRUPTED). ``to_row``/``from_row`` are the
     bridge to and from the catalog table.
+
+    ``start_ts``/``end_ts`` are the *source data's* date span — the min and max of
+    ``archive_column`` across the rows in this batch — not the time the archive
+    was written (that is ``created_at``). Together the three tell a restore both
+    which batch holds a given day's data and which column to read that day off.
     """
 
     batch_id: str
@@ -100,6 +105,7 @@ class ArchiveRecord:
     created_at: str
     status: str = "ACTIVE"
     notes: str | None = None
+    archive_column: str | None = None
 
     def to_row(self) -> dict:
         return {
@@ -118,6 +124,7 @@ class ArchiveRecord:
             "created_at": self.created_at,
             "status": self.status,
             "notes": self.notes,
+            "archive_column": self.archive_column,
         }
 
     @classmethod
@@ -138,6 +145,7 @@ class ArchiveRecord:
             created_at=row["created_at"],
             status=row["status"],
             notes=row["notes"],
+            archive_column=row.get("archive_column"),
         )
 
 

@@ -13,6 +13,16 @@ Modes, from least to most invasive:
 The two metadata columns the archive CSV never actually carries here are
 tolerated defensively: any column not present on the target table is dropped
 before insert, so a restore adapts to schema drift instead of crashing.
+
+Beyond the single-batch path there are three bulk entry points, and the
+difference between the first two is which clock they read:
+
+- ``restore_by_data_date`` : the data's own clock. Finds the batches whose
+  source rows span a given day (``start_ts``/``end_ts``) and replays only that
+  day's rows, filtered on each batch's own ``archive_column``.
+- ``restore_before_date``  : the archive's clock. Every batch *written* before a
+  cutoff, restored whole.
+- ``restore_all``          : every ACTIVE batch, restored whole.
 """
 
 from __future__ import annotations
@@ -99,22 +109,55 @@ def _matches_created_date(row_value: str | None, created_date: str) -> bool:
     return row_dt == target_dt
 
 
-def _filter_rows_by_created_date(header: list[str], rows: list[list[str]], created_date: str | None) -> tuple[list[str], list[list[str]]]:
-    if not created_date:
+def _date_column_for(rec: ArchiveRecord, header: list[str]) -> str:
+    """The archive's own date column, or the best inference for a legacy batch.
+
+    ``archive_column`` is recorded at archive time and is authoritative. Batches
+    written before that column existed carry NULL, so fall back to the archive's
+    CSV header: prefer a literal ``created_date``, else the sole date-ish column.
+    Ambiguity is an error rather than a guess — restoring the wrong column's rows
+    is worse than refusing.
+    """
+    if rec.archive_column:
+        return rec.archive_column
+
+    lowered = [name.lower() for name in header]
+    if "created_date" in lowered:
+        return header[lowered.index("created_date")]
+
+    dateish = [
+        name for name in header
+        if any(hint in name.lower() for hint in ("date", "time", "_at", "_ts"))
+    ]
+    if len(dateish) == 1:
+        return dateish[0]
+    raise RestoreError(
+        f"Archive {rec.filename} predates date-aware restore and its date column cannot be "
+        f"inferred from the header ({', '.join(header) or 'empty'}). "
+        f"Restore it by batch id without a date instead."
+    )
+
+
+def _filter_rows_by_date(
+    rec: ArchiveRecord, header: list[str], rows: list[list[str]], data_date: str | None
+) -> tuple[list[str], list[list[str]]]:
+    """Keep only the rows whose archive date column falls on *data_date*."""
+    if not data_date:
         return header, rows
 
+    column = _date_column_for(rec, header)
     try:
-        created_idx = next(i for i, name in enumerate(header) if name.lower() == "created_date")
+        idx = next(i for i, name in enumerate(header) if name.lower() == column.lower())
     except StopIteration as exc:
         raise RestoreError(
-            "Cannot filter restore by created_date because the archive does not contain a created_date column."
+            f"Cannot filter restore by date: archive {rec.filename} has no {column!r} column."
         ) from exc
 
-    filtered_rows = [
+    filtered = [
         row for row in rows
-        if _matches_created_date(row[created_idx] if created_idx < len(row) else None, created_date)
+        if _matches_created_date(row[idx] if idx < len(row) else None, data_date)
     ]
-    return header, filtered_rows
+    return header, filtered
 
 
 def _insert_into(db: Database, table: str, target_cols: list[str], header: list[str], rows: list[list[str]]) -> int:
@@ -162,7 +205,7 @@ def restore(db: Database, cfg: Config, batch_id: str, mode: str, *, created_date
                              detail=f"Wrote {out}")
 
     header, rows, tmp = _load_rows(rec)
-    header, rows = _filter_rows_by_created_date(header, rows, created_date)
+    header, rows = _filter_rows_by_date(rec, header, rows, created_date)
     try:
         if mode == "temp-table":
             source = describe_table(db, rec.source_table)
@@ -204,6 +247,33 @@ def restore(db: Database, cfg: Config, batch_id: str, mode: str, *, created_date
         tmp.unlink(missing_ok=True)
 
 
+def _restore_each(
+    db: Database,
+    cfg: Config,
+    records: list[ArchiveRecord],
+    mode: str,
+    *,
+    created_date: str | None = None,
+) -> list[tuple[str, RestoreResult | None, str | None]]:
+    """Run the checksum-gated ``restore()`` over *records*, one batch at a time.
+
+    The safety check is never weakened for a bulk path. Mirrors archiver's
+    philosophy: one bad batch never stops the run. Returns a
+    ``(batch_id, RestoreResult | None, error_message | None)`` triple per batch
+    so the caller can print a full summary instead of aborting on the first
+    failure.
+    """
+    results: list[tuple[str, RestoreResult | None, str | None]] = []
+    for rec in records:
+        try:
+            result = restore(db, cfg, rec.batch_id, mode, created_date=created_date)
+            results.append((rec.batch_id, result, None))
+        except ArchiveError as exc:
+            log.error("Bulk restore: batch %s failed: %s", rec.batch_id, exc.message)
+            results.append((rec.batch_id, None, exc.message))
+    return results
+
+
 def restore_before_date(
     db: Database,
     cfg: Config,
@@ -212,14 +282,11 @@ def restore_before_date(
     *,
     source_table: str | None = None,
 ) -> list[tuple[str, RestoreResult | None, str | None]]:
-    """Restore every ACTIVE archive created before *cutoff_date*, one batch at a time.
+    """Restore every ACTIVE archive *written* before *cutoff_date*.
 
-    Each batch goes through the normal checksum-gated ``restore()`` — the safety
-    check is never weakened for the bulk path. Mirrors archiver's philosophy: one
-    bad batch never stops the run. Returns a
-    ``(batch_id, RestoreResult | None, error_message | None)`` triple per matched
-    batch so the caller can print a full summary instead of aborting on the first
-    failure.
+    This is an archive-time cutoff: it selects on ``created_at`` (when the
+    archive file was produced). To select on when the data itself was created in
+    the source database, use ``restore_by_data_date``.
     """
     filters: dict = {"status": "ACTIVE"}
     if source_table:
@@ -228,13 +295,54 @@ def restore_before_date(
 
     cutoff = str(cutoff_date).strip()
     matched = [rec for rec in records if str(rec.created_at) < cutoff]
+    return _restore_each(db, cfg, matched, mode)
 
-    results: list[tuple[str, RestoreResult | None, str | None]] = []
-    for rec in matched:
-        try:
-            result = restore(db, cfg, rec.batch_id, mode)
-            results.append((rec.batch_id, result, None))
-        except ArchiveError as exc:
-            log.error("Bulk restore: batch %s failed: %s", rec.batch_id, exc.message)
-            results.append((rec.batch_id, None, exc.message))
-    return results
+
+def restore_by_data_date(
+    db: Database,
+    cfg: Config,
+    data_date: str,
+    mode: str,
+    *,
+    source_table: str | None = None,
+) -> list[tuple[str, RestoreResult | None, str | None]]:
+    """Restore the data that was in the source database on *data_date*.
+
+    Two steps, both keyed off the source rows' own timestamps rather than the
+    archive's write time:
+
+    1. Find the batches whose archived data spans that day, via the
+       ``start_ts``/``end_ts`` recorded at archive time.
+    2. Within each, replay only the rows falling on that day, read off that
+       batch's own ``archive_column``.
+
+    So a batch that merely *contains* the day contributes just that day's rows,
+    and a table archived on a different date column is still filtered correctly.
+    """
+    day = str(data_date).strip()
+    if not day:
+        raise RestoreError("A date is required to restore by data date (YYYY-MM-DD).")
+
+    matched = catalog.find_by_data_date(db, cfg, day)
+    if source_table:
+        matched = [rec for rec in matched if rec.source_table == source_table]
+    return _restore_each(db, cfg, matched, mode, created_date=day)
+
+
+def restore_all(
+    db: Database,
+    cfg: Config,
+    mode: str,
+    *,
+    source_table: str | None = None,
+) -> list[tuple[str, RestoreResult | None, str | None]]:
+    """Restore every ACTIVE archive, whole — no date filter of any kind.
+
+    Batches already RESTORED, CORRUPTED, or DELETED are left alone: replaying a
+    restored batch would duplicate its rows, and a corrupted one cannot pass the
+    checksum gate anyway.
+    """
+    filters: dict = {"status": "ACTIVE"}
+    if source_table:
+        filters["source_table"] = source_table
+    return _restore_each(db, cfg, catalog.query_catalog(db, cfg, filters), mode)

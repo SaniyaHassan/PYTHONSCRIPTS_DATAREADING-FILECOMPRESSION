@@ -5,7 +5,7 @@ import pytest
 from dbarchive import catalog
 from dbarchive.archiver import run_archive_table
 from dbarchive.errors import IntegrityError, RestoreError
-from dbarchive.restorer import restore, restore_before_date
+from dbarchive.restorer import restore, restore_all, restore_before_date, restore_by_data_date
 
 
 def _count(db):
@@ -122,3 +122,111 @@ def test_restore_before_date_continues_past_failure(demo_db, demo_cfg):
     # The checksum gate marked the corrupted batch CORRUPTED, not restored.
     rec = catalog.get_by_batch_id(demo_db, demo_cfg, bad.batch_id)
     assert rec.status == "CORRUPTED"
+
+
+def test_archive_records_the_column_the_data_dates_came_from(demo_db, demo_cfg):
+    rec = _archive(demo_db, demo_cfg)
+    assert rec.archive_column == "created_date"
+    assert catalog.get_by_batch_id(demo_db, demo_cfg, rec.batch_id).archive_column == "created_date"
+
+
+def _oldest_source_date(db, table, column):
+    return db.query(f"SELECT MIN({column}) AS d FROM {table}")[0]["d"]
+
+
+def test_restore_by_data_date_finds_the_batch_holding_that_date(demo_db, demo_cfg):
+    target = _oldest_source_date(demo_db, "patients", "created_date")
+    day = str(target)[:10]
+    expected = demo_db.query(
+        "SELECT COUNT(*) AS c FROM patients WHERE created_date >= ? AND created_date < ?",
+        (f"{day} 00:00:00", f"{day} 99"),
+    )[0]["c"]
+
+    before = _count(demo_db)
+    rec = _archive(demo_db, demo_cfg)
+    assert _count(demo_db) == before - rec.rows
+
+    results = restore_by_data_date(demo_db, demo_cfg, day, "database")
+
+    assert [batch_id for batch_id, res, err in results] == [rec.batch_id]
+    assert results[0][1].rows == expected
+    assert _count(demo_db) == (before - rec.rows) + expected
+
+
+def test_restore_by_data_date_skips_batches_outside_the_range(demo_db, demo_cfg):
+    # visits carry their own timestamp column, and its span differs from patients'.
+    patients = run_archive_table(demo_db, demo_cfg, "patients", "created_date", keep_source=True, dry_run=False)
+    visits = run_archive_table(demo_db, demo_cfg, "visits", "visit_date", keep_source=True, dry_run=False)
+
+    # A day inside patients' span but before visits' earliest archived row.
+    day = str(patients.start_ts)[:10]
+    assert day < str(visits.start_ts)[:10], "fixture assumption: patients archive reaches further back"
+
+    results = restore_by_data_date(demo_db, demo_cfg, day, "verify")
+    assert [batch_id for batch_id, res, err in results] == [patients.batch_id]
+
+
+def test_restore_by_data_date_uses_each_batch_own_archive_column(demo_db, demo_cfg):
+    visits = run_archive_table(demo_db, demo_cfg, "visits", "visit_date", keep_source=False, dry_run=False)
+    day = str(visits.start_ts)[:10]
+    expected = len(
+        [r for r in demo_db.query("SELECT visit_date FROM visits") if str(r["visit_date"])[:10] == day]
+    )
+
+    results = restore_by_data_date(demo_db, demo_cfg, day, "database")
+
+    # visits has no created_date column; the filter must key off visit_date instead.
+    assert len(results) == 1
+    batch_id, result, error = results[0]
+    assert error is None
+    assert batch_id == visits.batch_id
+    restored_now = len(
+        [r for r in demo_db.query("SELECT visit_date FROM visits") if str(r["visit_date"])[:10] == day]
+    )
+    assert restored_now == result.rows
+    assert result.rows == expected or expected == 0
+
+
+def test_restore_by_data_date_with_no_match_returns_empty(demo_db, demo_cfg):
+    _archive(demo_db, demo_cfg)
+    assert restore_by_data_date(demo_db, demo_cfg, "1900-01-01", "verify") == []
+
+
+def test_restore_by_data_date_requires_a_date(demo_db, demo_cfg):
+    with pytest.raises(RestoreError):
+        restore_by_data_date(demo_db, demo_cfg, "", "verify")
+
+
+def test_restore_all_covers_every_active_batch(demo_db, demo_cfg):
+    patients = run_archive_table(demo_db, demo_cfg, "patients", "created_date", keep_source=True, dry_run=False)
+    visits = run_archive_table(demo_db, demo_cfg, "visits", "visit_date", keep_source=True, dry_run=False)
+
+    results = restore_all(demo_db, demo_cfg, "verify")
+
+    assert {batch_id for batch_id, res, err in results} == {patients.batch_id, visits.batch_id}
+    assert all(err is None for _, _, err in results)
+
+
+def test_restore_all_skips_non_active_batches(demo_db, demo_cfg):
+    active = run_archive_table(demo_db, demo_cfg, "patients", "created_date", keep_source=True, dry_run=False)
+    done = run_archive_table(demo_db, demo_cfg, "visits", "visit_date", keep_source=True, dry_run=False)
+    catalog.update_status(demo_db, demo_cfg, done.batch_id, "RESTORED")
+    demo_db.commit()
+
+    results = restore_all(demo_db, demo_cfg, "verify")
+
+    assert [batch_id for batch_id, res, err in results] == [active.batch_id]
+
+
+def test_restore_all_continues_past_a_corrupted_batch(demo_db, demo_cfg):
+    good = run_archive_table(demo_db, demo_cfg, "patients", "created_date", keep_source=True, dry_run=False)
+    bad = run_archive_table(demo_db, demo_cfg, "visits", "visit_date", keep_source=True, dry_run=False)
+    with gzip.open(bad.path, "wb") as fh:
+        fh.write(b"garbage,data\n1,2\n")
+
+    results = restore_all(demo_db, demo_cfg, "verify")
+    outcomes = {batch_id: (res, err) for batch_id, res, err in results}
+
+    assert outcomes[good.batch_id][0] is not None and outcomes[good.batch_id][1] is None
+    assert outcomes[bad.batch_id][0] is None and outcomes[bad.batch_id][1] is not None
+    assert catalog.get_by_batch_id(demo_db, demo_cfg, bad.batch_id).status == "CORRUPTED"

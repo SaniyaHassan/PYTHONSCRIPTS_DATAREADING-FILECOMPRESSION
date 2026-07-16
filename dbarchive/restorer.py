@@ -160,13 +160,42 @@ def _filter_rows_by_date(
     return header, filtered
 
 
-def _insert_into(db: Database, table: str, target_cols: list[str], header: list[str], rows: list[list[str]]) -> int:
+def _decode_cell(value: str, is_binary: bool):
+    """Reverse ``exporter._cell``'s hex encoding for a binary target column.
+
+    Non-matching or malformed values are passed through unchanged rather than
+    raising, so a legacy archive written before hex-encoding existed (or a
+    column whose binary-ness the driver reports inconsistently) degrades to
+    the old, best-effort behavior instead of failing the whole batch.
+    """
+    if is_binary and isinstance(value, str) and value.startswith("\\x"):
+        try:
+            return bytes.fromhex(value[2:])
+        except ValueError:
+            return value
+    return value
+
+
+def _insert_into(
+    db: Database,
+    table: str,
+    target_cols: list[str],
+    header: list[str],
+    rows: list[list[str]],
+    source: object | None = None,
+) -> int:
     keep = [i for i, name in enumerate(header) if name in set(target_cols)]
     cols = [header[i] for i in keep]
     quoted = db.quote_ident(table)
     col_sql = ", ".join(db.quote_ident(c) for c in cols)
     placeholders = ", ".join(["?"] * len(cols))
-    payload = [[row[i] for i in keep] for row in rows]
+    is_binary = [
+        bool(source and source.get(c) and source.get(c).is_binary) for c in cols
+    ]
+    payload = [
+        [_decode_cell(row[i], is_binary[j]) for j, i in enumerate(keep)]
+        for row in rows
+    ]
     if payload:
         db.executemany(
             f"INSERT INTO {quoted} ({col_sql}) VALUES ({placeholders})", payload
@@ -222,7 +251,7 @@ def restore(db: Database, cfg: Config, batch_id: str, mode: str, *, created_date
                     f"CREATE TABLE {db.quote_ident(temp_table)} AS "
                     f"SELECT * FROM {db.qualify(rec.source_table)} WHERE 1 = 0"
                 )
-            inserted = _insert_into(db, temp_table, source.column_names, header, rows)
+            inserted = _insert_into(db, temp_table, source.column_names, header, rows, source)
             db.commit()
             catalog.update_status(db, cfg, batch_id, "RESTORED",
                                   notes=f"Restored to {temp_table} at {now_iso()}")
@@ -234,7 +263,7 @@ def restore(db: Database, cfg: Config, batch_id: str, mode: str, *, created_date
 
         # mode == "database"
         source = describe_table(db, rec.source_table)
-        inserted = _insert_into(db, rec.source_table, source.column_names, header, rows)
+        inserted = _insert_into(db, rec.source_table, source.column_names, header, rows, source)
         db.commit()
         catalog.update_status(db, cfg, batch_id, "RESTORED",
                               notes=f"Restored into source at {now_iso()}")

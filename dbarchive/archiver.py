@@ -18,14 +18,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import catalog
-from .archive_analyzer import analyze_database
+from .archive_analyzer import analyze_database, order_candidates_by_dependencies
 from .compressor import compress_csv
 from .config import Config
 from .database import Database
 from .errors import ArchivingError
 from .exporter import rows_to_csv
+from .inspector import list_foreign_keys
 from .logger import get_logger
-from .models import ArchiveRecord, ArchiveRunSummary, now_iso
+from .models import ArchiveRecord, ArchiveRunSummary, ForeignKeyRef, now_iso
 
 log = get_logger()
 
@@ -53,6 +54,7 @@ def run_archive_table(
     *,
     keep_source: bool = False,
     dry_run: bool = False,
+    foreign_keys: list[ForeignKeyRef] | None = None,
 ) -> ArchiveRecord | None:
     """Archive rows of *table_name* older than the configured age, on *column*.
 
@@ -63,18 +65,65 @@ def run_archive_table(
     Both *table_name* and *column* are supplied by the caller (normally the
     per-table result of ``archive_analyzer.analyze_database``) -- this function
     itself never reads a table or column name out of config.
+
+    *foreign_keys* is normally supplied by ``run_archive_all`` (one shared
+    ``inspector.list_foreign_keys(db)`` call for the whole run); when omitted
+    -- e.g. when calling this function directly -- it is fetched here instead,
+    so the guard below always applies regardless of caller. Rows that satisfy
+    the age cutoff but are still pointed at by a foreign key from *any* other
+    table are excluded from both the export and the delete: they aren't
+    "stale" in a whole-row-lifecycle sense while something else still
+    references them, and once the referencing rows are themselves archived
+    (in a later run, or earlier in this same run if it reaches that table
+    first) they naturally become eligible. This never needs a table or
+    column name hardcoded anywhere -- it is derived purely from the
+    database's own foreign-key catalog, so it applies unchanged to any
+    schema on any of the supported backends.
     """
     quoted_table = db.qualify(table_name)
     quoted_col = db.quote_ident(column)
 
+    if foreign_keys is None:
+        foreign_keys = list_foreign_keys(db)
+    incoming_fks = [
+        fk for fk in foreign_keys
+        if fk.parent_table == table_name and fk.child_table != table_name
+    ]
+
     cutoff = datetime.now() - timedelta(days=cfg.get_float("archive_age_days"))
     cutoff_str = cutoff.replace(microsecond=0).isoformat(sep=" ")
 
-    where = f"{quoted_col} < ?"
+    age_clause = f"{quoted_col} < ?"
+    guard_clauses = [
+        f"NOT EXISTS (SELECT 1 FROM {db.qualify(fk.child_table)} "
+        f"WHERE {db.qualify(fk.child_table)}.{db.quote_ident(fk.child_column)} "
+        f"= {quoted_table}.{db.quote_ident(fk.parent_column)})"
+        for fk in incoming_fks
+    ]
+    where = " AND ".join([age_clause, *guard_clauses])
+
     count = int(
         db.query(f"SELECT COUNT(*) AS c FROM {quoted_table} WHERE {where}", (cutoff_str,))[0]["c"]
     )
-    log.info("Archive candidates in %s older than %s: %d", table_name, cutoff_str, count)
+
+    if guard_clauses:
+        age_only_count = int(
+            db.query(
+                f"SELECT COUNT(*) AS c FROM {quoted_table} WHERE {age_clause}", (cutoff_str,)
+            )[0]["c"]
+        )
+        excluded = age_only_count - count
+        if excluded > 0:
+            referencing = ", ".join(sorted({fk.child_table for fk in incoming_fks}))
+            log.info(
+                "Archive candidates in %s older than %s: %d (%d excluded -- "
+                "still referenced by %s)",
+                table_name, cutoff_str, count, excluded, referencing,
+            )
+        else:
+            log.info("Archive candidates in %s older than %s: %d", table_name, cutoff_str, count)
+    else:
+        log.info("Archive candidates in %s older than %s: %d", table_name, cutoff_str, count)
 
     if count == 0:
         return None
@@ -167,10 +216,21 @@ def run_archive_all(
 
     Tables with no timestamp column, no rows, or that are one of the app's own
     audit tables (history/catalog/compression-log) are skipped, never archived.
+
+    Candidates are processed in dependency order -- a table is archived only
+    after every table holding a foreign key to it has had its turn -- so that
+    within a single run, freeing up a "child" table's old rows makes the
+    "parent" table's matching rows eligible too. This ordering is derived
+    entirely from ``inspector.list_foreign_keys(db)`` (see
+    ``archive_analyzer.order_candidates_by_dependencies``), so it needs no
+    table names configured anywhere and works the same way against any
+    schema.
     """
     catalog.ensure_tables(db, cfg)
     system_names = _system_table_names(cfg)
-    candidates = analyze_database(db)
+    candidates = analyze_database(db, cfg)
+    foreign_keys = list_foreign_keys(db)
+    candidates = order_candidates_by_dependencies(candidates, foreign_keys)
 
     summary = ArchiveRunSummary()
     for candidate in candidates:
@@ -187,7 +247,7 @@ def run_archive_all(
         try:
             rec = run_archive_table(
                 db, cfg, candidate.name, candidate.archive_column,
-                keep_source=keep_source, dry_run=dry_run,
+                keep_source=keep_source, dry_run=dry_run, foreign_keys=foreign_keys,
             )
         except ArchivingError as exc:
             log.error("Skipping %s after failure: %s", candidate.name, exc)

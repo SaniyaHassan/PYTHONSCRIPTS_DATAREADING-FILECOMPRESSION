@@ -29,6 +29,7 @@ from .errors import DatabaseError
 from .utils import valid_identifier
 
 _TEMPORAL_HINTS = ("date", "time", "datetime", "timestamp", "smalldatetime")
+_BINARY_HINTS = ("binary", "varbinary", "blob", "image", "bytea", "raw")
 
 
 class Database(ABC):
@@ -92,6 +93,25 @@ class Database(ABC):
     @staticmethod
     def placeholder_row(n: int) -> str:
         return "(" + ", ".join(["?"] * n) + ")"
+
+    def incoming_foreign_keys(self, table_name: str) -> list[tuple[str, str, str]]:
+        """Live foreign keys elsewhere in the schema that point at *table_name*.
+
+        *table_name* is bare (no schema prefix) -- callers already strip it,
+        matching how ``archiver`` names things elsewhere. Returns
+        ``(child_table, child_column, parent_column)`` triples: rows in
+        ``child_table`` whose ``child_column`` references this table's
+        ``parent_column``.
+
+        The base implementation reports no references. This is the
+        conservative default in the direction ``archiver`` relies on it for:
+        it only uses this to additionally *protect* rows that some other live
+        row still points at before deleting them, so under-reporting costs an
+        FK-violation-and-rollback on a backend that hasn't implemented
+        discovery (safe, if noisy) rather than silently orphaning data.
+        Concrete backends that can read their own catalog override this.
+        """
+        return []
 
 
 def translate_placeholders(sql: str) -> str:
@@ -282,8 +302,18 @@ class SqlServerDatabase(Database):
 
     def executemany(self, sql: str, seq: Sequence[Sequence]) -> int:  # pragma: no cover
         cur = self._conn.cursor()
-        cur.fast_executemany = True
-        cur.executemany(sql, [tuple(r) for r in seq])
+        rows = [tuple(r) for r in seq]
+        # pyodbc's fast_executemany binds parameters as fixed-size arrays,
+        # sizing each column from a sample row. That path is documented to
+        # mishandle varbinary(max)/nvarchar(max) values — which stream via
+        # SQLPutData — and raises 22018 "Invalid character value for cast
+        # specification" regardless of whether the Python values are
+        # correctly typed. Any batch carrying bytes/bytearray falls back to
+        # the slower but correct row-by-row binding; batches without binary
+        # data keep the fast path.
+        has_binary = any(isinstance(v, (bytes, bytearray)) for row in rows for v in row)
+        cur.fast_executemany = not has_binary
+        cur.executemany(sql, rows)
         count = cur.rowcount
         cur.close()
         return count
@@ -449,3 +479,8 @@ def make_database(cfg: Config) -> Database:
 def is_temporal_type(data_type: str) -> bool:
     lowered = data_type.lower()
     return any(hint in lowered for hint in _TEMPORAL_HINTS)
+
+
+def is_binary_type(data_type: str) -> bool:
+    lowered = data_type.lower()
+    return any(hint in lowered for hint in _BINARY_HINTS)

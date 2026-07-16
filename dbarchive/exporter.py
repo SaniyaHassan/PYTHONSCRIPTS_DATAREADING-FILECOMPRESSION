@@ -13,6 +13,24 @@ from typing import Sequence
 
 from .database import Database
 
+_BINARY_PREFIX = "\\x"
+
+
+def _cell(value):
+    """Render one query result value as CSV-safe text.
+
+    ``bytes``/``bytearray`` values (varbinary, blob, image, bytea columns) are
+    hex-encoded with a ``\\x`` prefix rather than handed to ``csv.writer`` as-is.
+    Left alone, the csv module stringifies them via ``str(value)``, which
+    produces Python's ``b'...'`` repr — irreversible on restore and, for
+    non-printable bytes, liable to corrupt the CSV's own quoting. The prefix
+    lets ``restorer`` recognize and reverse the encoding for columns the
+    target schema reports as binary.
+    """
+    if isinstance(value, (bytes, bytearray)):
+        return _BINARY_PREFIX + bytes(value).hex()
+    return value
+
 
 def rows_to_csv(
     db: Database,
@@ -47,7 +65,7 @@ def rows_to_csv(
             header = list(rows[0].keys())
             writer.writerow(header)
             for row in rows:
-                writer.writerow([row[col] for col in header])
+                writer.writerow([_cell(row[col]) for col in header])
                 row_count += 1
                 if size_limit_bytes is not None and handle.tell() >= size_limit_bytes:
                     break

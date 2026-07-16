@@ -89,7 +89,7 @@ class CliApp:
         self.reporter.write_json("database_details", details)
 
     def analyze_archival_candidates(self) -> None:
-        report = analyze_database(self.db)
+        report = analyze_database(self.db, self.cfg)
         for item in report:
             print(f"{item.name}: {item.status} -> {item.archive_column or 'n/a'} | {item.reason}")
 

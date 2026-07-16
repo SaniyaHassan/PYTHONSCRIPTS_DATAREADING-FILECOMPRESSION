@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Iterable
 
 from .analyzer import analyze
+from .config import Config
 from .database import Database
 from .inspector import describe_table, list_tables
-from .models import TableInfo
+from .logger import get_logger
+from .models import ForeignKeyRef, TableInfo
+
+log = get_logger()
 
 # Tables the app itself generates carry recognizable name suffixes:
 #   - restorer.py's temp-table mode creates "<table>_restore_<8 hex chars>"
@@ -82,13 +87,115 @@ def analyze_tables(tables: list[TableInfo]) -> list[ArchiveCandidate]:
     return results
 
 
-def analyze_database(db: Database) -> list[ArchiveCandidate]:
+def exclude_tables(
+    candidates: list[ArchiveCandidate], excluded_names: Iterable[str]
+) -> list[ArchiveCandidate]:
+    """Force any candidate matching *excluded_names* to ``skipped``, regardless
+    of what the analyzer otherwise decided.
+
+    This is the function to reach for when you want a specific table left
+    alone permanently -- e.g. one that's technically eligible but shouldn't
+    ever be pruned. Matching is case-insensitive against both the bare table
+    name and the schema-qualified name (``"AuditLogs"`` and
+    ``"dbo.AuditLogs"`` both match a table the analyzer discovered as
+    ``"dbo.AuditLogs"``), so callers don't need to know or guess whether a
+    given backend qualifies names with a schema.
+
+    An already-skipped candidate that matches is left with its original
+    reason untouched rather than overwritten, so a genuine "Table is empty"
+    doesn't get relabeled as an exclusion.
+    """
+    normalized = {n.strip().lower() for n in excluded_names if n and n.strip()}
+    if not normalized:
+        return candidates
+
+    results: list[ArchiveCandidate] = []
+    for candidate in candidates:
+        bare = candidate.name.split(".")[-1].lower()
+        full = candidate.name.lower()
+        if candidate.status == "eligible" and (bare in normalized or full in normalized):
+            results.append(
+                ArchiveCandidate(
+                    candidate.name, None, "skipped",
+                    "Excluded from archival by configuration (excluded_tables).",
+                )
+            )
+        else:
+            results.append(candidate)
+    return results
+
+
+def analyze_database(db: Database, cfg: Config | None = None) -> list[ArchiveCandidate]:
     """Scan every table in *db* and return an archive-suitability report.
 
     This is the single entry point both 'Analyze Database for Archival' and
     'Export and Archive Database' use to discover which tables exist, what
     each one's best timestamp column is, and which ones to skip — so the two
     features can never disagree about what is archivable.
+
+    When *cfg* is supplied, any table named in its ``excluded_tables`` setting
+    is forced to ``skipped`` here (see ``exclude_tables``), so both features
+    also agree on what's been explicitly excluded. *cfg* is optional --
+    callers that only want the raw suitability report (with no exclusions
+    applied) can omit it.
     """
     tables = [describe_table(db, name) for name in list_tables(db)]
-    return analyze_tables(tables)
+    candidates = analyze_tables(tables)
+    if cfg is not None:
+        candidates = exclude_tables(candidates, cfg.get_list("excluded_tables"))
+    return candidates
+
+
+def order_candidates_by_dependencies(
+    candidates: list[ArchiveCandidate], foreign_keys: list[ForeignKeyRef]
+) -> list[ArchiveCandidate]:
+    """Reorder *candidates* so a table is processed only after every table
+    that holds a foreign key pointing at it.
+
+    This is entirely driven by ``foreign_keys`` (normally
+    ``inspector.list_foreign_keys(db)``) -- no table or column name is ever
+    hardcoded, so it reorders correctly for any schema on any of the
+    supported backends. Deleting the "parent" side of a foreign key while the
+    "child" side still holds rows pointing at it violates the constraint,
+    so children (referencing tables) must run first; only once a child's own
+    old rows have actually been removed does the parent become safe to prune.
+
+    Self-referencing foreign keys (a table pointing at itself, e.g. an
+    ``Employees.ManagerID`` hierarchy) can't be resolved by ordering alone --
+    they are left out of the dependency graph here and handled instead by the
+    existence-check guard in ``archiver.run_archive_table``.
+
+    A genuine cycle between two or more *different* tables (mutual FKs) can't
+    be fully ordered either; when that happens the remaining tangled tables
+    are appended in their original relative order and a warning is logged, so
+    the run still proceeds rather than deadlocking.
+    """
+    by_name = {c.name: c for c in candidates}
+    names = list(by_name)
+    present = set(names)
+
+    # blockers[parent] = set of child tables that must be processed before it
+    blockers: dict[str, set[str]] = {n: set() for n in names}
+    for fk in foreign_keys:
+        if fk.child_table == fk.parent_table:
+            continue  # self-reference: ordering can't help, guard handles it
+        if fk.child_table in present and fk.parent_table in present:
+            blockers[fk.parent_table].add(fk.child_table)
+
+    ordered_names: list[str] = []
+    remaining = list(names)
+    while remaining:
+        remaining_set = set(remaining)
+        ready = [n for n in remaining if not (blockers[n] & remaining_set)]
+        if not ready:
+            log.warning(
+                "Circular foreign-key dependency detected among %s; "
+                "archiving them in their original order instead of "
+                "resolving the cycle.",
+                ", ".join(remaining),
+            )
+            ready = remaining
+        ordered_names.extend(ready)
+        remaining = [n for n in remaining if n not in ready]
+
+    return [by_name[n] for n in ordered_names]

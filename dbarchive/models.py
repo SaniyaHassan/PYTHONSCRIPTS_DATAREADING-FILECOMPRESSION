@@ -44,6 +44,24 @@ class TableInfo:
 
 
 @dataclass(frozen=True)
+class ForeignKeyRef:
+    """One foreign-key relationship, normalized across dialects.
+
+    ``child_table`` is the table holding the FK column (the referencing side);
+    ``parent_table`` is the table it points at (the referenced side). Table
+    names use whatever naming convention ``inspector.list_tables`` returns for
+    that dialect (bare name, or ``schema.table`` for SQL Server), so a
+    ``ForeignKeyRef`` can always be matched against ``TableInfo.name`` /
+    ``ArchiveCandidate.name`` without any dialect-specific handling upstream.
+    """
+
+    child_table: str
+    child_column: str
+    parent_table: str
+    parent_column: str
+
+
+@dataclass(frozen=True)
 class CandidateScore:
     """One column's suitability as the archive (record-age) column."""
 

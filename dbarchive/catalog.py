@@ -125,7 +125,7 @@ def _history_ddl(db: Database, table: str) -> str:
             f"CREATE TABLE {ident} ("
             "history_id INT IDENTITY(1,1) PRIMARY KEY, batch_id NVARCHAR(64) NOT NULL, "
             "source_table NVARCHAR(200) NOT NULL, threshold_days DECIMAL(10,2) NOT NULL, "
-            "rows_archived INT NOT NULL, action NVARCHAR(20) NOT NULL, "
+            "rows_archived INT NOT NULL, action NVARCHAR(30) NOT NULL, "
             "created_at NVARCHAR(40) NOT NULL)"
         )
     if db.dialect == "postgresql":  # pragma: no cover - needs PostgreSQL
@@ -134,7 +134,7 @@ def _history_ddl(db: Database, table: str) -> str:
             "history_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, "
             "batch_id VARCHAR(64) NOT NULL, "
             "source_table VARCHAR(200) NOT NULL, threshold_days NUMERIC(10,2) NOT NULL, "
-            "rows_archived INTEGER NOT NULL, action VARCHAR(20) NOT NULL, "
+            "rows_archived INTEGER NOT NULL, action VARCHAR(30) NOT NULL, "
             "created_at VARCHAR(40) NOT NULL)"
         )
     if db.dialect == "mysql":  # pragma: no cover - needs MySQL
@@ -142,7 +142,7 @@ def _history_ddl(db: Database, table: str) -> str:
             f"CREATE TABLE IF NOT EXISTS {ident} ("
             "history_id INT AUTO_INCREMENT PRIMARY KEY, batch_id VARCHAR(64) NOT NULL, "
             "source_table VARCHAR(200) NOT NULL, threshold_days DECIMAL(10,2) NOT NULL, "
-            "rows_archived INT NOT NULL, action VARCHAR(20) NOT NULL, "
+            "rows_archived INT NOT NULL, action VARCHAR(30) NOT NULL, "
             "created_at VARCHAR(40) NOT NULL)"
         )
     return (
@@ -205,6 +205,51 @@ def _migrate_catalog(db: Database, table: str) -> None:
     db.commit()
 
 
+_HISTORY_ACTION_MIN_LEN = 30
+
+
+def _action_column_len(db: Database, table: str) -> int | None:
+    if db.dialect == "sqlserver":  # pragma: no cover - needs SQL Server
+        rows = db.query(
+            "SELECT c.max_length AS len FROM sys.columns c "
+            "JOIN sys.tables t ON t.object_id = c.object_id "
+            "WHERE t.name = ? AND c.name = 'action'",
+            (table,),
+        )
+        # nvarchar reports max_length in bytes (2 per char)
+        return int(rows[0]["len"]) // 2 if rows else None
+    rows = db.query(  # pragma: no cover - needs a non-SQLite server
+        "SELECT character_maximum_length AS len FROM information_schema.columns "
+        "WHERE table_name = ? AND column_name = 'action'",
+        (table,),
+    )
+    return int(rows[0]["len"]) if rows and rows[0]["len"] is not None else None
+
+
+def _migrate_history(db: Database, table: str) -> None:
+    """Widen ``action`` on a history table created before it needed to hold
+    values longer than 20 chars (e.g. ``ARCHIVED_DELETED_SOURCE``, 23 chars).
+
+    SQLite's TEXT columns have no length limit, so there's nothing to widen
+    there; the other dialects need an explicit ALTER, and only if the
+    existing column is actually too narrow.
+    """
+    if db.dialect == "sqlite":
+        return
+    current_len = _action_column_len(db, table)
+    if current_len is not None and current_len >= _HISTORY_ACTION_MIN_LEN:
+        return
+    ident = db.quote_ident(table)
+    action_col = db.quote_ident("action")
+    if db.dialect == "sqlserver":  # pragma: no cover - needs SQL Server
+        db.execute(f"ALTER TABLE {ident} ALTER COLUMN {action_col} NVARCHAR(30) NOT NULL")
+    elif db.dialect == "postgresql":  # pragma: no cover - needs PostgreSQL
+        db.execute(f"ALTER TABLE {ident} ALTER COLUMN {action_col} TYPE VARCHAR(30)")
+    elif db.dialect == "mysql":  # pragma: no cover - needs MySQL
+        db.execute(f"ALTER TABLE {ident} MODIFY COLUMN {action_col} VARCHAR(30) NOT NULL")
+    db.commit()
+
+
 def ensure_tables(db: Database, cfg: Config) -> None:
     catalog = cfg.get_str("catalog_table")
     logs = cfg.get_str("compression_logs_table")
@@ -217,6 +262,8 @@ def ensure_tables(db: Database, cfg: Config) -> None:
         db.execute(_logs_ddl(db, logs))
     if not _table_exists(db, history):
         db.execute(_history_ddl(db, history))
+    else:
+        _migrate_history(db, history)
 
 
 def insert_archive_history(

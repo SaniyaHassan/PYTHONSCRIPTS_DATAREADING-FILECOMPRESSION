@@ -1,0 +1,820 @@
+ARCHIVE HISTORY
+
+Batch ID : 20260713045603_04ba65df2d894740
+  Table    : dbo.StudentCourses
+  Rows     : 24
+  Size     : 323 B
+  Status   : ACTIVE
+  Created  : 2026-07-13T04:56:03+05:00
+
+Batch ID : 20260713045601_9a8b5ea46a954104
+  Table    : dbo.SensorData
+  Rows     : 20000
+  Size     : 211.6 KB
+  Status   : ACTIVE
+  Created  : 2026-07-13T04:56:01+05:00
+
+Batch ID : 20260713045600_06185cfb60a2406f
+  Table    : dbo.LegacyImports
+  Rows     : 16
+  Size     : 338 B
+  Status   : ACTIVE
+  Created  : 2026-07-13T04:56:00+05:00
+
+Batch ID : 20260713045600_147dcf34768848b2
+  Table    : dbo.Documents
+  Rows     : 120
+  Size     : 3.6 KB
+  Status   : ACTIVE
+  Created  : 2026-07-13T04:56:00+05:00
+
+Batch ID : 20260713045600_1f09a0a967994065
+  Table    : dbo.Products
+  Rows     : 32
+  Size     : 711 B
+  Status   : ACTIVE
+  Created  : 2026-07-13T04:56:00+05:00
+
+Batch ID : 20260713045600_b2d7ca1239564d61
+  Table    : dbo.AuditLogs
+  Rows     : 800
+  Size     : 13.2 KB
+  Status   : ACTIVE
+  Created  : 2026-07-13T04:56:00+05:00
+
+Batch ID : 20260713045600_c74509ebdf334e20
+  Table    : dbo.ErrorLogs
+  Rows     : 240
+  Size     : 3.4 KB
+  Status   : ACTIVE
+  Created  : 2026-07-13T04:56:00+05:00
+
+Batch ID : 20260713045600_cdd188a1b77d4e2d
+  Table    : dbo.OrderItems
+  Rows     : 281
+  Size     : 2.5 KB
+  Status   : ACTIVE
+  Created  : 2026-07-13T04:56:00+05:00
+
+Batch ID : 20260713045600_ce56a1bd9fb74f3f
+  Table    : dbo.InventoryTransactions
+  Rows     : 200
+  Size     : 2.9 KB
+  Status   : ACTIVE
+  Created  : 2026-07-13T04:56:00+05:00
+
+Batch ID : 20260713045600_d7c01fb26bab4a76
+  Table    : dbo.Employees
+  Rows     : 8
+  Size     : 517 B
+  Status   : ACTIVE
+  Created  : 2026-07-13T04:56:00+05:00
+
+Batch ID : 20260713040517_3abc4d991df24446
+  Table    : dbo.StudentCourses
+  Rows     : 18
+  Size     : 279 B
+  Status   : RESTORED
+  Created  : 2026-07-13T04:05:17+05:00
+
+Batch ID : 20260713040517_e3f87dc9cc4d4019
+  Table    : dbo.Suppliers
+  Rows     : 6
+  Size     : 348 B
+  Status   : RESTORED
+  Created  : 2026-07-13T04:05:17+05:00
+
+Batch ID : 20260713040516_7bc9e170d71b44da
+  Table    : dbo.SensorData
+  Rows     : 15000
+  Size     : 159.2 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T04:05:16+05:00
+
+Batch ID : 20260713040516_a9dbc45a68c74e26
+  Table    : dbo.Products
+  Rows     : 24
+  Size     : 593 B
+  Status   : RESTORED
+  Created  : 2026-07-13T04:05:16+05:00
+
+Batch ID : 20260713040515_2b16067f4cc54a0f
+  Table    : dbo.Orders
+  Rows     : 1
+  Size     : 187 B
+  Status   : RESTORED
+  Created  : 2026-07-13T04:05:15+05:00
+
+Batch ID : 20260713040515_390351927af64a7d
+  Table    : dbo.Payments
+  Rows     : 75
+  Size     : 1.3 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T04:05:15+05:00
+
+Batch ID : 20260713040515_caa6eddb59294c2f
+  Table    : dbo.ProductImages
+  Rows     : 15
+  Size     : 1015 B
+  Status   : ACTIVE
+  Created  : 2026-07-13T04:05:15+05:00
+
+Batch ID : 20260713040513_da71b43ff6264392
+  Table    : dbo.Employees
+  Rows     : 6
+  Size     : 434 B
+  Status   : RESTORED
+  Created  : 2026-07-13T04:05:14+05:00
+
+Batch ID : 20260713040514_046fb503a24f491d
+  Table    : dbo.OrderItems
+  Rows     : 211
+  Size     : 1.9 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T04:05:14+05:00
+
+Batch ID : 20260713040514_4aabcfc72e7d4c7e
+  Table    : dbo.ErrorLogs
+  Rows     : 180
+  Size     : 2.6 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T04:05:14+05:00
+
+Batch ID : 20260713040514_5023fa23b19d4a2a
+  Table    : dbo.LegacyImports
+  Rows     : 12
+  Size     : 293 B
+  Status   : RESTORED
+  Created  : 2026-07-13T04:05:14+05:00
+
+Batch ID : 20260713040514_a0952373141b4875
+  Table    : dbo.InventoryTransactions
+  Rows     : 150
+  Size     : 2.2 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T04:05:14+05:00
+
+Batch ID : 20260713040512_df44e7663c0847fb
+  Table    : dbo.Documents
+  Rows     : 90
+  Size     : 2.8 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T04:05:13+05:00
+
+Batch ID : 20260713040512_2844a4f735914994
+  Table    : dbo.AuditLogs
+  Rows     : 600
+  Size     : 10.0 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T04:05:12+05:00
+
+Batch ID : 20260713010945_9a5fb85acb50480e
+  Table    : dbo.Orders
+  Rows     : 101
+  Size     : 1.8 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T01:09:45+05:00
+
+Batch ID : 20260713010250_65df8d81febb41c6
+  Table    : dbo.StudentCourses
+  Rows     : 24
+  Size     : 323 B
+  Status   : RESTORED
+  Created  : 2026-07-13T01:02:50+05:00
+
+Batch ID : 20260713010249_6c9b599fa4144c3f
+  Table    : dbo.ProductImages
+  Rows     : 20
+  Size     : 1.3 KB
+  Status   : ACTIVE
+  Created  : 2026-07-13T01:02:49+05:00
+
+Batch ID : 20260713010249_7b3e5813210c4c3e
+  Table    : dbo.Products
+  Rows     : 32
+  Size     : 711 B
+  Status   : RESTORED
+  Created  : 2026-07-13T01:02:49+05:00
+
+Batch ID : 20260713010249_8253c8436e3f44e2
+  Table    : dbo.SensorData
+  Rows     : 20000
+  Size     : 211.6 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T01:02:49+05:00
+
+Batch ID : 20260713010248_1a70c7cc817943d7
+  Table    : dbo.Documents
+  Rows     : 120
+  Size     : 3.6 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T01:02:48+05:00
+
+Batch ID : 20260713010248_1efffa252c614058
+  Table    : dbo.ErrorLogs
+  Rows     : 240
+  Size     : 3.4 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T01:02:48+05:00
+
+Batch ID : 20260713010248_27896e6806c44e9e
+  Table    : dbo.AuditLogs
+  Rows     : 800
+  Size     : 13.2 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T01:02:48+05:00
+
+Batch ID : 20260713010248_2c5941099a9440ce
+  Table    : dbo.LegacyImports
+  Rows     : 16
+  Size     : 338 B
+  Status   : RESTORED
+  Created  : 2026-07-13T01:02:48+05:00
+
+Batch ID : 20260713010248_375a87bfe6a748c1
+  Table    : dbo.InventoryTransactions
+  Rows     : 200
+  Size     : 2.9 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T01:02:48+05:00
+
+Batch ID : 20260713010248_3b3fc7fa05e84d64
+  Table    : dbo.Payments
+  Rows     : 100
+  Size     : 1.7 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T01:02:48+05:00
+
+Batch ID : 20260713010248_6d5bdba31f604ef2
+  Table    : dbo.OrderItems
+  Rows     : 281
+  Size     : 2.5 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T01:02:48+05:00
+
+Batch ID : 20260713010248_d01b835a41f8484e
+  Table    : dbo.Employees
+  Rows     : 8
+  Size     : 517 B
+  Status   : RESTORED
+  Created  : 2026-07-13T01:02:48+05:00
+
+Batch ID : 20260713004715_509e0eff0a3b4610
+  Table    : dbo.Payments
+  Rows     : 100
+  Size     : 1.7 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:15+05:00
+
+Batch ID : 20260713004715_582564bab15043f8
+  Table    : dbo.StudentCourses
+  Rows     : 24
+  Size     : 323 B
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:15+05:00
+
+Batch ID : 20260713004715_6debfe5ec7a94dea
+  Table    : dbo.SensorData
+  Rows     : 20000
+  Size     : 211.6 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:15+05:00
+
+Batch ID : 20260713004715_c2caf10a87b04e14
+  Table    : dbo.ProductImages
+  Rows     : 20
+  Size     : 1.3 KB
+  Status   : ACTIVE
+  Created  : 2026-07-13T00:47:15+05:00
+
+Batch ID : 20260713004715_d2a2ba7030e94818
+  Table    : dbo.Suppliers
+  Rows     : 4
+  Size     : 318 B
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:15+05:00
+
+Batch ID : 20260713004715_e04f6a46f938424a
+  Table    : dbo.Products
+  Rows     : 32
+  Size     : 711 B
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:15+05:00
+
+Batch ID : 20260713004714_3f929c6d2a8c4618
+  Table    : dbo.LegacyImports
+  Rows     : 16
+  Size     : 338 B
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:14+05:00
+
+Batch ID : 20260713004714_41fd6fba5d1d404e
+  Table    : dbo.ErrorLogs
+  Rows     : 240
+  Size     : 3.4 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:14+05:00
+
+Batch ID : 20260713004714_47bdd35b53d2462a
+  Table    : dbo.OrderItems
+  Rows     : 281
+  Size     : 2.5 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:14+05:00
+
+Batch ID : 20260713004714_605ed0a0fc6e4051
+  Table    : dbo.Categories
+  Rows     : 2
+  Size     : 158 B
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:14+05:00
+
+Batch ID : 20260713004714_64d69a15b608481e
+  Table    : dbo.Orders
+  Rows     : 101
+  Size     : 1.8 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:14+05:00
+
+Batch ID : 20260713004714_d72bc726434d4e11
+  Table    : dbo.AuditLogs
+  Rows     : 800
+  Size     : 13.2 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:14+05:00
+
+Batch ID : 20260713004714_de1a58c430db4a8e
+  Table    : dbo.Customers
+  Rows     : 20
+  Size     : 712 B
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:14+05:00
+
+Batch ID : 20260713004714_e171344fe80f48dc
+  Table    : dbo.InventoryTransactions
+  Rows     : 200
+  Size     : 2.9 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:14+05:00
+
+Batch ID : 20260713004714_e3a6afe8707f4fd0
+  Table    : dbo.Documents
+  Rows     : 120
+  Size     : 3.6 KB
+  Status   : RESTORED
+  Created  : 2026-07-13T00:47:14+05:00
+
+Batch ID : 20260713004714_fe21df25eb984e2f
+  Table    : dbo.Employees
+  Rows     : 8
+  Size     : 517 B
+  Status   : ACTIVE
+  Created  : 2026-07-13T00:47:14+05:00
+
+Batch ID : 20260712231540_5789a10176e64273
+  Table    : dbo.Suppliers
+  Rows     : 4
+  Size     : 318 B
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:40+05:00
+
+Batch ID : 20260712231540_64bfa59a9d8d4aa8
+  Table    : dbo.Payments
+  Rows     : 100
+  Size     : 1.7 KB
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:40+05:00
+
+Batch ID : 20260712231540_6f3c5a647cf1461b
+  Table    : dbo.Products
+  Rows     : 32
+  Size     : 711 B
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:40+05:00
+
+Batch ID : 20260712231540_737150eedf8e4dd9
+  Table    : dbo.SensorData
+  Rows     : 20000
+  Size     : 211.6 KB
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:40+05:00
+
+Batch ID : 20260712231540_73ee7ab4da7c42d6
+  Table    : dbo.Orders
+  Rows     : 101
+  Size     : 1.8 KB
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:40+05:00
+
+Batch ID : 20260712231540_9223d1ca4e064fd1
+  Table    : dbo.ProductImages
+  Rows     : 20
+  Size     : 1.3 KB
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:40+05:00
+
+Batch ID : 20260712231540_a4547e5117054157
+  Table    : dbo.StudentCourses
+  Rows     : 24
+  Size     : 323 B
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:40+05:00
+
+Batch ID : 20260712231539_0e1c774a039c4ada
+  Table    : dbo.OrderItems
+  Rows     : 281
+  Size     : 2.5 KB
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:39+05:00
+
+Batch ID : 20260712231539_1d2ef04b18954b78
+  Table    : dbo.AuditLogs
+  Rows     : 800
+  Size     : 13.2 KB
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:39+05:00
+
+Batch ID : 20260712231539_2ff552e58d934a8e
+  Table    : dbo.Categories
+  Rows     : 2
+  Size     : 158 B
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:39+05:00
+
+Batch ID : 20260712231539_68b8a3ff79184ab2
+  Table    : dbo.Documents
+  Rows     : 120
+  Size     : 3.6 KB
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:39+05:00
+
+Batch ID : 20260712231539_91954e7d87d746a0
+  Table    : dbo.Employees
+  Rows     : 8
+  Size     : 517 B
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:39+05:00
+
+Batch ID : 20260712231539_a5bc767c6b2d49e6
+  Table    : dbo.InventoryTransactions
+  Rows     : 200
+  Size     : 2.9 KB
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:39+05:00
+
+Batch ID : 20260712231539_dc9e38f0dbe746be
+  Table    : dbo.LegacyImports
+  Rows     : 16
+  Size     : 338 B
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:39+05:00
+
+Batch ID : 20260712231539_fc4ec7503f0a401c
+  Table    : dbo.Customers
+  Rows     : 20
+  Size     : 712 B
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:39+05:00
+
+Batch ID : 20260712231539_fd49e6729d184021
+  Table    : dbo.ErrorLogs
+  Rows     : 240
+  Size     : 3.4 KB
+  Status   : DELETED
+  Created  : 2026-07-12T23:15:39+05:00
+
+Batch ID : 20260710122402_811da9f1adc441eb
+  Table    : dbo.SensorData
+  Rows     : 22598
+  Size     : 239.3 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:03+05:00
+
+Batch ID : 20260710122403_71ca5ee0541d491f
+  Table    : dbo.StudentCourses
+  Rows     : 26
+  Size     : 340 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:03+05:00
+
+Batch ID : 20260710122403_f16ec5aba678403d
+  Table    : dbo.Suppliers
+  Rows     : 4
+  Size     : 318 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:03+05:00
+
+Batch ID : 20260710122402_972817d6b6b54312
+  Table    : dbo.ErrorLogs
+  Rows     : 274
+  Size     : 3.9 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:02+05:00
+
+Batch ID : 20260710122402_9afd219720214ebd
+  Table    : dbo.Customers
+  Rows     : 22
+  Size     : 781 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:02+05:00
+
+Batch ID : 20260710122402_c5d457df7d3e4330
+  Table    : dbo.OrderItems
+  Rows     : 318
+  Size     : 2.8 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:02+05:00
+
+Batch ID : 20260710122402_cca0eb2635c841eb
+  Table    : dbo.ProductImages
+  Rows     : 21
+  Size     : 1.3 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:02+05:00
+
+Batch ID : 20260710122402_eaaebf3e1e284531
+  Table    : dbo.AuditLogs
+  Rows     : 903
+  Size     : 15.0 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:02+05:00
+
+Batch ID : 20260710122402_fa18df13db8c410a
+  Table    : dbo.Documents
+  Rows     : 137
+  Size     : 4.1 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:02+05:00
+
+Batch ID : 20260710122402_fc179760373c4c15
+  Table    : dbo.Categories
+  Rows     : 3
+  Size     : 183 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:02+05:00
+
+Batch ID : 20260710122402_fd57d7ff93bb428f
+  Table    : dbo.Products
+  Rows     : 37
+  Size     : 796 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:02+05:00
+
+Batch ID : 20260710122402_00784bb629804158
+  Table    : dbo.LegacyImports
+  Rows     : 18
+  Size     : 360 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:02+05:00
+
+Batch ID : 20260710122402_07abe9dbe173463c
+  Table    : dbo.Payments
+  Rows     : 116
+  Size     : 1.9 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:02+05:00
+
+Batch ID : 20260710122402_584237d960b5434d
+  Table    : dbo.Employees
+  Rows     : 10
+  Size     : 583 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:02+05:00
+
+Batch ID : 20260710122402_7731642c59184b25
+  Table    : dbo.InventoryTransactions
+  Rows     : 231
+  Size     : 3.3 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:02+05:00
+
+Batch ID : 20260710122402_7b07e87adbe2457c
+  Table    : dbo.Orders
+  Rows     : 114
+  Size     : 2.0 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:24:02+05:00
+
+Batch ID : 20260710122333_c73391a6c5de4120
+  Table    : dbo.Suppliers
+  Rows     : 4
+  Size     : 318 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:34+05:00
+
+Batch ID : 20260710122333_e0e3de828bc7464b
+  Table    : dbo.StudentCourses
+  Rows     : 24
+  Size     : 323 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:33+05:00
+
+Batch ID : 20260710122332_12de1b91a7784b4b
+  Table    : dbo.SensorData
+  Rows     : 20000
+  Size     : 211.6 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:32+05:00
+
+Batch ID : 20260710122332_2815842337d44276
+  Table    : dbo.LegacyImports
+  Rows     : 16
+  Size     : 338 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:32+05:00
+
+Batch ID : 20260710122332_504a746e046b4116
+  Table    : dbo.ProductImages
+  Rows     : 20
+  Size     : 1.3 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:32+05:00
+
+Batch ID : 20260710122332_5a15f620c204453d
+  Table    : dbo.InventoryTransactions
+  Rows     : 200
+  Size     : 2.9 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:32+05:00
+
+Batch ID : 20260710122332_942c30aa80cc4cfe
+  Table    : dbo.Payments
+  Rows     : 100
+  Size     : 1.7 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:32+05:00
+
+Batch ID : 20260710122332_a69e895e528e4045
+  Table    : dbo.OrderItems
+  Rows     : 281
+  Size     : 2.5 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:32+05:00
+
+Batch ID : 20260710122332_b8250ed8a7b14a82
+  Table    : dbo.ErrorLogs
+  Rows     : 240
+  Size     : 3.4 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:32+05:00
+
+Batch ID : 20260710122332_c35a0bb28a0648d2
+  Table    : dbo.Orders
+  Rows     : 101
+  Size     : 1.8 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:32+05:00
+
+Batch ID : 20260710122332_e6233b27ee49447d
+  Table    : dbo.Products
+  Rows     : 32
+  Size     : 711 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:32+05:00
+
+Batch ID : 20260710122331_2eb7ab9ef4294e02
+  Table    : dbo.Customers
+  Rows     : 20
+  Size     : 712 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:31+05:00
+
+Batch ID : 20260710122331_7aaf9a70bc7b4074
+  Table    : dbo.Categories
+  Rows     : 2
+  Size     : 158 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:31+05:00
+
+Batch ID : 20260710122331_92dc7cc3feee44e4
+  Table    : dbo.Documents
+  Rows     : 120
+  Size     : 3.6 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:31+05:00
+
+Batch ID : 20260710122331_a19f4e16371b4ff8
+  Table    : dbo.AuditLogs
+  Rows     : 800
+  Size     : 13.2 KB
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:31+05:00
+
+Batch ID : 20260710122331_d8d363986ed94a47
+  Table    : dbo.Employees
+  Rows     : 8
+  Size     : 517 B
+  Status   : DELETED
+  Created  : 2026-07-10T12:23:31+05:00
+
+Batch ID : 20260710104116_186085952b4a4dfd
+  Table    : dbo.Suppliers
+  Rows     : 4
+  Size     : 318 B
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:16+05:00
+
+Batch ID : 20260710104116_c8c49642ad254a87
+  Table    : dbo.StudentCourses
+  Rows     : 24
+  Size     : 323 B
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:16+05:00
+
+Batch ID : 20260710104115_058c22ca96c74856
+  Table    : dbo.SensorData
+  Rows     : 20000
+  Size     : 211.6 KB
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:16+05:00
+
+Batch ID : 20260710104115_162e97ef35364e3a
+  Table    : dbo.ProductImages
+  Rows     : 20
+  Size     : 1.3 KB
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:15+05:00
+
+Batch ID : 20260710104115_17fcf4fcf4c4409e
+  Table    : dbo.Customers
+  Rows     : 20
+  Size     : 712 B
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:15+05:00
+
+Batch ID : 20260710104115_248dc8c707744e8d
+  Table    : dbo.Orders
+  Rows     : 101
+  Size     : 1.8 KB
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:15+05:00
+
+Batch ID : 20260710104115_3afda0e353ef4165
+  Table    : dbo.InventoryTransactions
+  Rows     : 200
+  Size     : 2.9 KB
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:15+05:00
+
+Batch ID : 20260710104115_6b68aa60fb584399
+  Table    : dbo.Documents
+  Rows     : 120
+  Size     : 3.6 KB
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:15+05:00
+
+Batch ID : 20260710104115_7c6633e8a4044677
+  Table    : dbo.ErrorLogs
+  Rows     : 240
+  Size     : 3.4 KB
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:15+05:00
+
+Batch ID : 20260710104115_9418f11f116f4cac
+  Table    : dbo.OrderItems
+  Rows     : 281
+  Size     : 2.5 KB
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:15+05:00
+
+Batch ID : 20260710104115_a87ceec17bdc4c6e
+  Table    : dbo.Products
+  Rows     : 32
+  Size     : 711 B
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:15+05:00
+
+Batch ID : 20260710104115_b170a9d1f9524f78
+  Table    : dbo.Categories
+  Rows     : 2
+  Size     : 158 B
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:15+05:00
+
+Batch ID : 20260710104115_c13d42cba4d84936
+  Table    : dbo.Payments
+  Rows     : 100
+  Size     : 1.7 KB
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:15+05:00
+
+Batch ID : 20260710104115_d7fa0cc895984032
+  Table    : dbo.LegacyImports
+  Rows     : 16
+  Size     : 338 B
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:15+05:00
+
+Batch ID : 20260710104115_feef094e2ae240a7
+  Table    : dbo.Employees
+  Rows     : 8
+  Size     : 517 B
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:15+05:00
+
+Batch ID : 20260710104114_8d0e7a4ed5e3499f
+  Table    : dbo.AuditLogs
+  Rows     : 800
+  Size     : 13.2 KB
+  Status   : DELETED
+  Created  : 2026-07-10T10:41:14+05:00

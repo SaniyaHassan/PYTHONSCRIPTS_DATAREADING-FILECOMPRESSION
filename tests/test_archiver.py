@@ -91,9 +91,9 @@ def test_analysis_runs_exactly_once_per_archive_run(demo_db, demo_cfg, monkeypat
     calls = {"n": 0}
     original = archiver_mod.analyze_database
 
-    def counting_analyze(db_arg):
+    def counting_analyze(db_arg, cfg_arg=None):
         calls["n"] += 1
-        return original(db_arg)
+        return original(db_arg, cfg_arg)
 
     monkeypatch.setattr(archiver_mod, "analyze_database", counting_analyze)
     run_archive_all(demo_db, demo_cfg, keep_source=False, dry_run=False)

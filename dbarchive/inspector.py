@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from .database import Database, is_temporal_type
 from .errors import SchemaError
-from .models import ColumnInfo, TableInfo
+from .models import ColumnInfo, ForeignKeyRef, TableInfo
 
 
 def list_tables(db: Database) -> list[str]:
@@ -35,6 +37,79 @@ def list_tables(db: Database) -> list[str]:
         "ORDER BY name"
     )
     return [r["name"] for r in rows]
+
+
+def list_foreign_keys(db: Database) -> list[ForeignKeyRef]:
+    """Return every foreign key in the database, normalized across dialects.
+
+    Table names in the result match whatever convention ``list_tables`` uses
+    for this dialect (bare name, or ``schema.table`` for SQL Server), so
+    callers can join a ``ForeignKeyRef`` against ``TableInfo.name`` /
+    ``ArchiveCandidate.name`` directly. Nothing here is specific to any one
+    database's schema -- it reads the engine's own catalog, so it works
+    unchanged against any database on a given backend.
+    """
+    if db.dialect == "sqlite":
+        refs: list[ForeignKeyRef] = []
+        for table in [r["name"] for r in db.query(
+            "SELECT name FROM sqlite_master "
+            "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )]:
+            for row in db.query(f"PRAGMA foreign_key_list({db.qualify(table)})"):
+                refs.append(
+                    ForeignKeyRef(
+                        child_table=table,
+                        child_column=row["from"],
+                        parent_table=row["table"],
+                        parent_column=row["to"],
+                    )
+                )
+        return refs
+    if db.dialect == "postgresql":  # pragma: no cover - needs PostgreSQL
+        rows = db.query(
+            "SELECT tc.table_name AS child_table, kcu.column_name AS child_column, "
+            "ccu.table_name AS parent_table, ccu.column_name AS parent_column "
+            "FROM information_schema.table_constraints tc "
+            "JOIN information_schema.key_column_usage kcu "
+            "  ON tc.constraint_name = kcu.constraint_name "
+            " AND tc.table_schema = kcu.table_schema "
+            "JOIN information_schema.constraint_column_usage ccu "
+            "  ON tc.constraint_name = ccu.constraint_name "
+            " AND tc.table_schema = ccu.table_schema "
+            "WHERE tc.constraint_type = 'FOREIGN KEY' "
+            "AND tc.table_schema NOT IN ('pg_catalog', 'information_schema')"
+        )
+        return [
+            ForeignKeyRef(r["child_table"], r["child_column"], r["parent_table"], r["parent_column"])
+            for r in rows
+        ]
+    if db.dialect == "mysql":  # pragma: no cover - needs MySQL
+        rows = db.query(
+            "SELECT table_name AS child_table, column_name AS child_column, "
+            "referenced_table_name AS parent_table, referenced_column_name AS parent_column "
+            "FROM information_schema.key_column_usage "
+            "WHERE table_schema = DATABASE() AND referenced_table_name IS NOT NULL"
+        )
+        return [
+            ForeignKeyRef(r["child_table"], r["child_column"], r["parent_table"], r["parent_column"])
+            for r in rows
+        ]
+    rows = db.query(  # pragma: no cover - needs SQL Server
+        "SELECT cs.name + '.' + ct.name AS child_table, cc.name AS child_column, "
+        "ps.name + '.' + pt.name AS parent_table, pc.name AS parent_column "
+        "FROM sys.foreign_keys fk "
+        "JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id "
+        "JOIN sys.tables ct ON fk.parent_object_id = ct.object_id "
+        "JOIN sys.schemas cs ON ct.schema_id = cs.schema_id "
+        "JOIN sys.columns cc ON cc.object_id = ct.object_id AND cc.column_id = fkc.parent_column_id "
+        "JOIN sys.tables pt ON fk.referenced_object_id = pt.object_id "
+        "JOIN sys.schemas ps ON pt.schema_id = ps.schema_id "
+        "JOIN sys.columns pc ON pc.object_id = pt.object_id AND pc.column_id = fkc.referenced_column_id"
+    )
+    return [
+        ForeignKeyRef(r["child_table"], r["child_column"], r["parent_table"], r["parent_column"])
+        for r in rows
+    ]
 
 
 def _row_count(db: Database, table: str) -> int:
@@ -112,6 +187,62 @@ def describe_table(db: Database, table: str) -> TableInfo:
     return TableInfo(name=table, columns=columns, row_count=_row_count(db, table))
 
 
+def _database_name(db: Database) -> str:
+    """The live database/catalog name, read from the engine itself."""
+    if db.dialect == "sqlite":
+        rows = db.query("PRAGMA database_list")
+        file_path = rows[0]["file"] if rows else ""
+        return Path(file_path).stem if file_path else "(in-memory)"
+    if db.dialect == "postgresql":  # pragma: no cover - needs PostgreSQL
+        return str(db.query("SELECT current_database() AS name")[0]["name"])
+    if db.dialect == "mysql":  # pragma: no cover - needs MySQL
+        return str(db.query("SELECT DATABASE() AS name")[0]["name"])
+    return str(db.query("SELECT DB_NAME() AS name")[0]["name"])  # pragma: no cover - SQL Server
+
+
+def _database_size_bytes(db: Database) -> int:
+    """The database's actual on-disk size in bytes, read from the engine itself."""
+    if db.dialect == "sqlite":
+        page_count = int(db.query("PRAGMA page_count")[0]["page_count"])
+        page_size = int(db.query("PRAGMA page_size")[0]["page_size"])
+        return page_count * page_size
+    if db.dialect == "postgresql":  # pragma: no cover - needs PostgreSQL
+        row = db.query("SELECT pg_database_size(current_database()) AS size")[0]
+        return int(row["size"] or 0)
+    if db.dialect == "mysql":  # pragma: no cover - needs MySQL
+        row = db.query(
+            "SELECT COALESCE(SUM(data_length + index_length), 0) AS size "
+            "FROM information_schema.tables WHERE table_schema = DATABASE()"
+        )[0]
+        return int(row["size"] or 0)
+    row = db.query(  # pragma: no cover - needs SQL Server
+        "SELECT SUM(CAST(size AS BIGINT)) * 8 * 1024 AS size "
+        "FROM sys.master_files WHERE database_id = DB_ID()"
+    )[0]
+    return int(row["size"] or 0)
+
+
+def _sqlserver_only_metadata(db: Database) -> dict[str, object]:
+    """Creation date, compatibility level, and recovery model.
+
+    These concepts only exist on SQL Server -- SQLite, PostgreSQL, and MySQL
+    have no equivalent, so rather than pad the summary with placeholder "N/A"
+    values on every other backend, these keys are simply omitted there.
+    """
+    rows = db.query(  # pragma: no cover - needs SQL Server
+        "SELECT create_date, compatibility_level, recovery_model_desc "
+        "FROM sys.databases WHERE name = DB_NAME()"
+    )
+    if not rows:  # pragma: no cover - defensive
+        return {}
+    row = rows[0]
+    return {
+        "creation_date": str(row["create_date"]),
+        "compatibility_level": row["compatibility_level"],
+        "recovery_model": row["recovery_model_desc"],
+    }
+
+
 def inspect_database(db: Database) -> dict[str, object]:
     """Return a compact summary of database capacity and shape."""
     tables = [describe_table(db, table) for table in list_tables(db)]
@@ -175,9 +306,9 @@ def inspect_database(db: Database) -> dict[str, object]:
         proc_count = int(db.query("SELECT COUNT(*) AS c FROM sys.procedures")[0]["c"])
         index_count = int(db.query("SELECT COUNT(*) AS c FROM sys.indexes WHERE object_id > 0")[0]["c"])
 
-    return {
-        "database_name": getattr(db, "database_name", db.dialect),
-        "database_size_bytes": 0,
+    summary: dict[str, object] = {
+        "database_name": _database_name(db),
+        "database_size_bytes": _database_size_bytes(db),
         "table_count": len(tables),
         "view_count": view_count,
         "proc_count": proc_count,
@@ -187,10 +318,10 @@ def inspect_database(db: Database) -> dict[str, object]:
         "largest_table_rows": largest[1],
         "smallest_table": smallest[0],
         "smallest_table_rows": smallest[1],
-        "creation_date": "N/A",
-        "compatibility_level": "N/A",
-        "recovery_model": "N/A",
     }
+    if db.dialect == "sqlserver":  # pragma: no cover - needs SQL Server
+        summary.update(_sqlserver_only_metadata(db))
+    return summary
 
 
 def inspect_database_details(db: Database) -> list[dict[str, object]]:

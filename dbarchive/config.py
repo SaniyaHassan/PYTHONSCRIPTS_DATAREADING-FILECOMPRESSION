@@ -1,4 +1,4 @@
-﻿"""Layered configuration."""
+"""Layered configuration."""
 
 from __future__ import annotations
 
@@ -29,6 +29,10 @@ DEFAULTS: dict = {
     "default_threshold_days": 30,
     "log_dir": "logs",
     "dry_run": False,
+    # Tables to exclude from archival regardless of eligibility -- bare name
+    # or schema-qualified (e.g. "AuditLogs" or "dbo.AuditLogs"), matched
+    # case-insensitively. See Config.get_list() / archive_analyzer.exclude_tables().
+    "excluded_tables": [],
 }
 
 # NOTE: There is deliberately no "source_table" or "timestamp_column" key
@@ -72,7 +76,8 @@ _SQLSERVER_EXAMPLE = """{
   \"export_format\": \"csv\",
   \"default_threshold_days\": 30,
   \"log_dir\": \"logs\",
-  \"dry_run\": false
+  \"dry_run\": false,
+  \"excluded_tables\": []
 }
 """
 
@@ -198,6 +203,20 @@ class Config:
 
     def get_path(self, key: str) -> Path:
         return Path(str(self.get(key)))
+
+    def get_list(self, key: str) -> list[str]:
+        """A list-valued setting.
+
+        Accepts either a real JSON array (the natural way to write it in a
+        config file) or a comma-separated string (handy for a quick CLI
+        override), so callers never have to care which form was used.
+        """
+        value = self.get(key)
+        if value is None or value == "":
+            return []
+        if isinstance(value, (list, tuple)):
+            return [str(v).strip() for v in value if str(v).strip()]
+        return [part.strip() for part in str(value).split(",") if part.strip()]
 
     def as_dict(self) -> dict:
         return dict(self._values)

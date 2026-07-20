@@ -68,6 +68,7 @@ class CandidateScore:
     column: str
     tier: str
     score: int
+    is_temporal: bool = True
     reasons: list[str] = field(default_factory=list)
 
 

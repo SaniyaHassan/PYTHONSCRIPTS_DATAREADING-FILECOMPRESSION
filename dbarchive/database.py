@@ -22,14 +22,13 @@ import sqlite3
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Sequence
+from typing import Iterator, Sequence
 
 from .config import Config
 from .errors import DatabaseError
 from .utils import valid_identifier
 
 _TEMPORAL_HINTS = ("date", "time", "datetime", "timestamp", "smalldatetime")
-_BINARY_HINTS = ("binary", "varbinary", "blob", "image", "bytea", "raw")
 
 
 class Database(ABC):
@@ -45,6 +44,17 @@ class Database(ABC):
 
     @abstractmethod
     def query(self, sql: str, params: Sequence = ()) -> list[dict]:
+        ...
+
+    @abstractmethod
+    def query_stream(self, sql: str, params: Sequence = (), batch_size: int = 2000) -> Iterator[dict]:
+        """Yield rows one at a time instead of materializing the whole result.
+
+        For a query.py-style ``SELECT * FROM huge_table WHERE ...`` this keeps
+        memory bounded to roughly one *batch_size* worth of rows regardless of
+        how many millions of rows match, which is the only sane way to export
+        a table like a 100M+ row log table to CSV.
+        """
         ...
 
     @abstractmethod
@@ -94,25 +104,6 @@ class Database(ABC):
     def placeholder_row(n: int) -> str:
         return "(" + ", ".join(["?"] * n) + ")"
 
-    def incoming_foreign_keys(self, table_name: str) -> list[tuple[str, str, str]]:
-        """Live foreign keys elsewhere in the schema that point at *table_name*.
-
-        *table_name* is bare (no schema prefix) -- callers already strip it,
-        matching how ``archiver`` names things elsewhere. Returns
-        ``(child_table, child_column, parent_column)`` triples: rows in
-        ``child_table`` whose ``child_column`` references this table's
-        ``parent_column``.
-
-        The base implementation reports no references. This is the
-        conservative default in the direction ``archiver`` relies on it for:
-        it only uses this to additionally *protect* rows that some other live
-        row still points at before deleting them, so under-reporting costs an
-        FK-violation-and-rollback on a backend that hasn't implemented
-        discovery (safe, if noisy) rather than silently orphaning data.
-        Concrete backends that can read their own catalog override this.
-        """
-        return []
-
 
 def translate_placeholders(sql: str) -> str:
     """Rewrite this codebase's ``?`` placeholders into ``%s`` for DB-API drivers
@@ -145,6 +136,18 @@ class _SqliteBase(Database):
         rows = cur.fetchall()
         cur.close()
         return [dict(r) for r in rows]
+
+    def query_stream(self, sql: str, params: Sequence = (), batch_size: int = 2000) -> Iterator[dict]:
+        cur = self._conn.execute(sql, tuple(params))
+        try:
+            while True:
+                batch = cur.fetchmany(batch_size)
+                if not batch:
+                    break
+                for row in batch:
+                    yield dict(row)
+        finally:
+            cur.close()
 
     def execute(self, sql: str, params: Sequence = ()) -> int:
         cur = self._conn.execute(sql, tuple(params))
@@ -293,6 +296,20 @@ class SqlServerDatabase(Database):
         cur.close()
         return rows
 
+    def query_stream(self, sql: str, params: Sequence = (), batch_size: int = 2000) -> Iterator[dict]:  # pragma: no cover
+        cur = self._conn.cursor()
+        cur.execute(sql, tuple(params))
+        columns = [d[0] for d in cur.description]
+        try:
+            while True:
+                batch = cur.fetchmany(batch_size)
+                if not batch:
+                    break
+                for row in batch:
+                    yield dict(zip(columns, row))
+        finally:
+            cur.close()
+
     def execute(self, sql: str, params: Sequence = ()) -> int:  # pragma: no cover
         cur = self._conn.cursor()
         cur.execute(sql, tuple(params))
@@ -302,18 +319,8 @@ class SqlServerDatabase(Database):
 
     def executemany(self, sql: str, seq: Sequence[Sequence]) -> int:  # pragma: no cover
         cur = self._conn.cursor()
-        rows = [tuple(r) for r in seq]
-        # pyodbc's fast_executemany binds parameters as fixed-size arrays,
-        # sizing each column from a sample row. That path is documented to
-        # mishandle varbinary(max)/nvarchar(max) values — which stream via
-        # SQLPutData — and raises 22018 "Invalid character value for cast
-        # specification" regardless of whether the Python values are
-        # correctly typed. Any batch carrying bytes/bytearray falls back to
-        # the slower but correct row-by-row binding; batches without binary
-        # data keep the fast path.
-        has_binary = any(isinstance(v, (bytes, bytearray)) for row in rows for v in row)
-        cur.fast_executemany = not has_binary
-        cur.executemany(sql, rows)
+        cur.fast_executemany = True
+        cur.executemany(sql, [tuple(r) for r in seq])
         count = cur.rowcount
         cur.close()
         return count
@@ -366,6 +373,22 @@ class PostgresDatabase(Database):
         rows = [dict(r) for r in cur.fetchall()]
         cur.close()
         return rows
+
+    def query_stream(self, sql: str, params: Sequence = (), batch_size: int = 2000) -> Iterator[dict]:  # pragma: no cover
+        # A plain psycopg2 cursor buffers the *entire* result set client-side the
+        # moment execute() runs, so fetchmany() on it wouldn't help at all -- a
+        # named cursor is what actually makes the server hold the result set and
+        # send it in batches.
+        cur = self._conn.cursor(
+            name=f"dbarchive_stream_{id(self)}", cursor_factory=self._extras.RealDictCursor
+        )
+        cur.itersize = batch_size
+        cur.execute(translate_placeholders(sql), tuple(params))
+        try:
+            for row in cur:
+                yield dict(row)
+        finally:
+            cur.close()
 
     def execute(self, sql: str, params: Sequence = ()) -> int:  # pragma: no cover
         cur = self._conn.cursor()
@@ -430,6 +453,21 @@ class MySqlDatabase(Database):
         cur.close()
         return rows
 
+    def query_stream(self, sql: str, params: Sequence = (), batch_size: int = 2000) -> Iterator[dict]:  # pragma: no cover
+        # DictCursor buffers the whole result client-side on execute(); SSDictCursor
+        # is pymysql's server-side cursor and is what actually streams from MySQL.
+        cur = self._conn.cursor(self._cursors.SSDictCursor)
+        cur.execute(translate_placeholders(sql), tuple(params))
+        try:
+            while True:
+                batch = cur.fetchmany(batch_size)
+                if not batch:
+                    break
+                for row in batch:
+                    yield dict(row)
+        finally:
+            cur.close()
+
     def execute(self, sql: str, params: Sequence = ()) -> int:  # pragma: no cover
         cur = self._conn.cursor()
         cur.execute(translate_placeholders(sql), tuple(params))
@@ -479,8 +517,3 @@ def make_database(cfg: Config) -> Database:
 def is_temporal_type(data_type: str) -> bool:
     lowered = data_type.lower()
     return any(hint in lowered for hint in _TEMPORAL_HINTS)
-
-
-def is_binary_type(data_type: str) -> bool:
-    lowered = data_type.lower()
-    return any(hint in lowered for hint in _BINARY_HINTS)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from .database import Database, is_temporal_type
@@ -243,6 +244,117 @@ def _sqlserver_only_metadata(db: Database) -> dict[str, object]:
     }
 
 
+def _storage_breakdown(db: Database) -> dict[str, object]:
+    """Allocated/reserved/used/free space, and per-file growth limits.
+
+    This is the same information ``sp_spaceused`` + ``sys.database_files``
+    gives on SQL Server -- how much space is actually allocated to the
+    database's files, how much of that is in use, how much room is left
+    before a file has to grow, and whether it's still *allowed* to grow (a
+    file sitting at its configured max size is the thing that actually causes
+    "database full" failures, even while the server's disk still has room).
+    Equivalent, best-effort figures are provided for the other backends;
+    SQLite in particular has no separate data/log-file concept, so its
+    breakdown is necessarily simpler.
+    """
+    if db.dialect == "sqlite":
+        page_count = int(db.query("PRAGMA page_count")[0]["page_count"])
+        page_size = int(db.query("PRAGMA page_size")[0]["page_size"])
+        freelist = int(db.query("PRAGMA freelist_count")[0]["freelist_count"])
+        total = page_count * page_size
+        free = freelist * page_size
+        return {
+            "storage_allocated_bytes": total,
+            "storage_used_bytes": total - free,
+            "storage_free_bytes": free,
+        }
+    if db.dialect == "postgresql":  # pragma: no cover - needs PostgreSQL
+        row = db.query(
+            "SELECT pg_database_size(current_database()) AS total, "
+            "pg_tablespace_location((SELECT dattablespace FROM pg_database "
+            "WHERE datname = current_database())) AS tablespace_path"
+        )[0]
+        total = int(row["total"] or 0)
+        # Postgres data files grow on demand up to the filesystem's own free
+        # space -- there's no separate "allocated vs used" split to report
+        # the way SQL Server's fixed-size files have, so used == allocated
+        # here and the real ceiling is server disk space (reported below).
+        return {"storage_allocated_bytes": total, "storage_used_bytes": total, "storage_free_bytes": 0}
+    if db.dialect == "mysql":  # pragma: no cover - needs MySQL
+        row = db.query(
+            "SELECT COALESCE(SUM(data_length + index_length), 0) AS used, "
+            "COALESCE(SUM(data_free), 0) AS free "
+            "FROM information_schema.tables WHERE table_schema = DATABASE()"
+        )[0]
+        used, free = int(row["used"] or 0), int(row["free"] or 0)
+        return {
+            "storage_allocated_bytes": used + free,
+            "storage_used_bytes": used,
+            "storage_free_bytes": free,
+        }
+    # SQL Server -- mirrors sp_spaceused / sys.database_files exactly.
+    rows = db.query(  # pragma: no cover - needs SQL Server
+        "SELECT type_desc, "
+        "SUM(CAST(size AS BIGINT)) * 8 * 1024 AS allocated_bytes, "
+        "SUM(CASE WHEN max_size = -1 THEN NULL ELSE CAST(max_size AS BIGINT) END) * 8 * 1024 AS max_bytes, "
+        "SUM(CASE WHEN is_percent_growth = 1 THEN NULL ELSE CAST(growth AS BIGINT) END) * 8 * 1024 AS growth_bytes, "
+        "MAX(CASE WHEN is_percent_growth = 1 THEN growth ELSE NULL END) AS growth_percent "
+        "FROM sys.database_files GROUP BY type_desc"
+    )
+    by_type = {r["type_desc"]: r for r in rows}
+    data_row = by_type.get("ROWS", {})
+    log_row = by_type.get("LOG", {})
+
+    space = db.query(  # pragma: no cover - needs SQL Server
+        "SELECT SUM(CAST(FILEPROPERTY(name, 'SpaceUsed') AS BIGINT)) * 8 * 1024 AS used_bytes "
+        "FROM sys.database_files WHERE type_desc = 'ROWS'"
+    )[0]
+    data_allocated = int(data_row.get("allocated_bytes") or 0)
+    data_used = int(space["used_bytes"] or 0)
+    log_allocated = int(log_row.get("allocated_bytes") or 0)
+
+    def _growable(row: dict) -> bool | None:
+        max_bytes = row.get("max_bytes")
+        if max_bytes is None and row.get("growth_percent") is None and row.get("growth_bytes") is None:
+            return None  # unknown / no growth info available
+        allocated = int(row.get("allocated_bytes") or 0)
+        return max_bytes is None or int(max_bytes) > allocated
+
+    return {
+        "storage_allocated_bytes": data_allocated + log_allocated,
+        "storage_used_bytes": data_used,
+        "storage_free_bytes": data_allocated - data_used,
+        "data_file_allocated_bytes": data_allocated,
+        "data_file_max_bytes": data_row.get("max_bytes"),
+        "data_file_can_grow": _growable(data_row),
+        "log_file_allocated_bytes": log_allocated,
+        "log_file_max_bytes": log_row.get("max_bytes"),
+        "log_file_can_grow": _growable(log_row),
+    }
+
+
+def _server_disk_bytes(path: str = ".") -> dict[str, object] | None:
+    """Total/used/free bytes on the filesystem hosting *path*.
+
+    This is the machine's own disk -- the ceiling underneath everything else
+    in the storage breakdown. Best-effort: on a remote database server (SQL
+    Server, Postgres, MySQL accessed over the network) this reports the app
+    server's disk, not the database server's, since there's no portable way
+    to ask a remote engine for its host's filesystem stats. It's included
+    anyway because for a locally-hosted or same-box setup it's exactly what
+    you want, and where it's not applicable it's simply omitted.
+    """
+    try:
+        usage = shutil.disk_usage(path)
+    except OSError:  # pragma: no cover - defensive
+        return None
+    return {
+        "server_disk_total_bytes": usage.total,
+        "server_disk_used_bytes": usage.total - usage.free,
+        "server_disk_free_bytes": usage.free,
+    }
+
+
 def inspect_database(db: Database) -> dict[str, object]:
     """Return a compact summary of database capacity and shape."""
     tables = [describe_table(db, table) for table in list_tables(db)]
@@ -321,6 +433,10 @@ def inspect_database(db: Database) -> dict[str, object]:
     }
     if db.dialect == "sqlserver":  # pragma: no cover - needs SQL Server
         summary.update(_sqlserver_only_metadata(db))
+    summary.update(_storage_breakdown(db))
+    server_disk = _server_disk_bytes()
+    if server_disk is not None:
+        summary.update(server_disk)
     return summary
 
 

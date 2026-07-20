@@ -76,7 +76,7 @@ def score_column(col: ColumnInfo) -> CandidateScore:
         score -= 40
         reasons.append("also carries a business-date token (-40)")
 
-    return CandidateScore(column=col.name, tier=tier, score=score, reasons=reasons)
+    return CandidateScore(column=col.name, tier=tier, score=score, is_temporal=col.is_temporal, reasons=reasons)
 
 
 def analyze(table: TableInfo, preferred: str | None = None) -> AnalysisResult:
@@ -102,16 +102,33 @@ def analyze(table: TableInfo, preferred: str | None = None) -> AnalysisResult:
             explanation += " Warning: its type does not look temporal."
         return AnalysisResult(chosen=match.name, candidates=candidates, explanation=explanation)
 
-    # Eligible = positive score and not a pure business date.
-    eligible = [c for c in candidates if c.score > 0 and c.tier != "business"]
+    # Eligible = positive score, not a pure business date, and an actual
+    # temporal type. The type check is a hard requirement, not just the +25
+    # scoring bonus above -- otherwise a name like "CreatedById" (lifecycle
+    # tier, base score 100) can outscore a genuinely temporal column like
+    # "UpdateTime" (generic tier, 30+25=55) purely because of its name, even
+    # though it's really a uniqueidentifier/int foreign key and archiving on
+    # it would either be nonsense or fail outright against the database.
+    eligible = [c for c in candidates if c.score > 0 and c.tier != "business" and c.is_temporal]
     if not eligible:
         business_only = [c.column for c in candidates if c.tier == "business"]
-        detail = (
-            f" The only date-like columns ({', '.join(business_only)}) are business "
-            f"dates, not record-age signals, so archiving on them would be wrong."
-            if business_only
-            else " No column looks like a record-creation timestamp."
-        )
+        name_matches_wrong_type = [
+            c.column for c in candidates
+            if c.tier != "business" and c.score > 0 and not c.is_temporal
+        ]
+        if business_only:
+            detail = (
+                f" The only date-like columns ({', '.join(business_only)}) are business "
+                f"dates, not record-age signals, so archiving on them would be wrong."
+            )
+        elif name_matches_wrong_type:
+            detail = (
+                f" Column(s) named like a timestamp ({', '.join(name_matches_wrong_type)}) "
+                f"exist, but their type isn't temporal, so they're likely IDs or other "
+                f"non-date data rather than a real record-age column."
+            )
+        else:
+            detail = " No column looks like a record-creation timestamp."
         return AnalysisResult(
             chosen=None,
             candidates=candidates,

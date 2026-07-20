@@ -50,3 +50,32 @@ def test_mixed_business_lifecycle_demoted():
     clean = score_column(col("created_date"))
     mixed = score_column(col("order_created"))
     assert clean.score > mixed.score
+
+
+def test_non_temporal_lifecycle_name_never_chosen_over_real_timestamp():
+    # CreatedById looks like a lifecycle column by name (score 100) but is a
+    # non-temporal FK/GUID column; UpdateTime is a real temporal column
+    # (generic tier, score 55). The non-temporal name match must not win just
+    # because its name scores higher -- being non-temporal disqualifies it
+    # outright, regardless of the raw name-based score.
+    table = TableInfo(
+        "tblAlarmConfiguration",
+        [
+            col("CreatedById", temporal=False),
+            col("UpdateTime", temporal=True),
+        ],
+        row_count=1,
+    )
+    result = analyze(table)
+    assert result.chosen == "UpdateTime"
+
+
+def test_all_date_like_columns_non_temporal_returns_none():
+    table = TableInfo(
+        "widgets",
+        [col("id", temporal=False), col("CreatedById", temporal=False)],
+        row_count=1,
+    )
+    result = analyze(table)
+    assert result.chosen is None
+    assert "CreatedById" in result.explanation

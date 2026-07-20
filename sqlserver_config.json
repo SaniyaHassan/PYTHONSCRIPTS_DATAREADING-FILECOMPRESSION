@@ -1,0 +1,10 @@
+{
+  "backend": "sqlserver",
+  "driver": "ODBC Driver 17 for SQL Server",
+  "server": "localhost,1433",
+  "database": "db_cfsmarttech",
+  "user": "sa",
+  "password": "PnRebMoykewk4",
+  "excluded_tables": " "
+}
+

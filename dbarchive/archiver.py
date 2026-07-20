@@ -14,6 +14,7 @@ passed in explicitly by ``run_archive_all``.
 from __future__ import annotations
 
 import uuid
+import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -151,6 +152,17 @@ def run_archive_table(
 
     tmp_csv = cfg.get_path("archive_location") / f".{batch_id}.csv"
     limit = cfg.get_int("export_size_limit_mb") * 1024 * 1024
+
+    tmp_csv.parent.mkdir(parents=True, exist_ok=True)
+    min_free_mb = cfg.get_int("min_free_disk_mb")
+    free_bytes = shutil.disk_usage(tmp_csv.parent).free
+    if free_bytes < min_free_mb * 1024 * 1024:
+        raise ArchivingError(
+            f"Refusing to archive {table_name!r}: only {free_bytes / (1024 * 1024):.1f} MB "
+            f"free at {tmp_csv.parent} (minimum is {min_free_mb} MB, set via "
+            f"'min_free_disk_mb'). Free up space or point 'archive_location' at a "
+            f"volume with more room, then retry."
+        )
 
     db.begin()
     try:

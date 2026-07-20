@@ -13,7 +13,7 @@ from .inspector import inspect_database, inspect_database_details
 from .logger import configure, get_logger
 from .report_generator import ReportGenerator, render_batch_list
 from .restorer import restore, restore_all, restore_before_date, restore_by_data_date, verify
-from .utils import color_enabled
+from .utils import color_enabled, human_bytes
 
 log = get_logger()
 
@@ -72,7 +72,10 @@ class CliApp:
         print("Database summary")
         print("=" * 24)
         for key, value in summary.items():
-            print(f"{key}: {value}")
+            if key.endswith("_bytes") and isinstance(value, (int, float)):
+                print(f"{key}: {human_bytes(int(value))} ({int(value)} bytes)")
+            else:
+                print(f"{key}: {value}")
         self.reporter.write_json("database_summary", summary)
 
     def show_detailed_report(self) -> None:

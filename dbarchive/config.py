@@ -29,6 +29,10 @@ DEFAULTS: dict = {
     "default_threshold_days": 30,
     "log_dir": "logs",
     "dry_run": False,
+    # Minimum free space (MB) required at archive_location before starting an
+    # export. Below this, run_archive_table refuses up front with one clear
+    # error instead of failing mid-write (and potentially mid-log-rotation).
+    "min_free_disk_mb": 200,
     # Tables to exclude from archival regardless of eligibility -- bare name
     # or schema-qualified (e.g. "AuditLogs" or "dbo.AuditLogs"), matched
     # case-insensitively. See Config.get_list() / archive_analyzer.exclude_tables().

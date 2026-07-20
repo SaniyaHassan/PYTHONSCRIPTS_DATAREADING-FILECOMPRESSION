@@ -1,8 +1,10 @@
 """Streaming query-to-CSV export.
 
-Rows are streamed to disk rather than materialized in memory, and the writer
-stops early once an optional byte budget is hit, so an export of a huge table
-stays bounded in both memory and file size.
+Rows are streamed to disk one at a time via the database's query_stream(),
+never materialized in memory as a whole, and the writer stops early once an
+optional byte budget is hit, so an export of a huge table -- even one with
+tens of millions of matching rows -- stays bounded in both memory and file
+size.
 """
 
 from __future__ import annotations
@@ -12,24 +14,6 @@ from pathlib import Path
 from typing import Sequence
 
 from .database import Database
-
-_BINARY_PREFIX = "\\x"
-
-
-def _cell(value):
-    """Render one query result value as CSV-safe text.
-
-    ``bytes``/``bytearray`` values (varbinary, blob, image, bytea columns) are
-    hex-encoded with a ``\\x`` prefix rather than handed to ``csv.writer`` as-is.
-    Left alone, the csv module stringifies them via ``str(value)``, which
-    produces Python's ``b'...'`` repr — irreversible on restore and, for
-    non-printable bytes, liable to corrupt the CSV's own quoting. The prefix
-    lets ``restorer`` recognize and reverse the encoding for columns the
-    target schema reports as binary.
-    """
-    if isinstance(value, (bytes, bytearray)):
-        return _BINARY_PREFIX + bytes(value).hex()
-    return value
 
 
 def rows_to_csv(
@@ -43,9 +27,19 @@ def rows_to_csv(
 ) -> tuple[int, int]:
     """Write matching rows of *table* to *out_path* as CSV.
 
-    ``order_column`` (already a bare column name) is validated and quoted through
-    ``db.quote_ident``; ``where`` is a caller-built clause using ``?`` params. The
-    header comes from the DB result's own keys. Returns ``(row_count, bytes)``.
+    ``where`` is a caller-built clause using ``?`` params. The header comes
+    from the first streamed row's own keys. Returns ``(row_count, bytes)``.
+
+    *order_column* is accepted for backward compatibility but deliberately
+    NOT used to add an ``ORDER BY`` to the export query. Sorting the *entire*
+    matching set has no benefit here -- nothing downstream (the CSV, the
+    archive catalog, or ``restorer.py``) depends on row order -- but it does
+    force the database to materialize and sort every matching row up front.
+    Against a many-million-row table with no index that already covers that
+    order, that sort has to spill to disk (SQL Server's tempdb, Postgres'
+    work_mem overflow, etc.), which is exactly what can exhaust the server's
+    temp storage on a large archival run. Streaming unordered rows avoids
+    that entirely, and is just as correct for archival purposes.
     """
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -54,21 +48,20 @@ def rows_to_csv(
     sql = f"SELECT * FROM {quoted_table}"
     if where:
         sql += f" WHERE {where}"
-    if order_column:
-        sql += f" ORDER BY {db.quote_ident(order_column)} DESC"
 
-    rows = db.query(sql, tuple(params))
     row_count = 0
     with out_path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle)
-        if rows:
-            header = list(rows[0].keys())
-            writer.writerow(header)
-            for row in rows:
-                writer.writerow([_cell(row[col]) for col in header])
-                row_count += 1
-                if size_limit_bytes is not None and handle.tell() >= size_limit_bytes:
-                    break
+        writer = None
+        header: list[str] = []
+        for row in db.query_stream(sql, tuple(params)):
+            if writer is None:
+                header = list(row.keys())
+                writer = csv.writer(handle)
+                writer.writerow(header)
+            writer.writerow([row[col] for col in header])
+            row_count += 1
+            if size_limit_bytes is not None and handle.tell() >= size_limit_bytes:
+                break
     return row_count, out_path.stat().st_size
 
 

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Database Summary{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Database summary</h2>
+  <table>
+    <tbody>
+    {% for key, value in summary.items() %}
+      <tr>
+        <th>{{ key }}</th>
+        {% if key.endswith('_bytes') and value is not none %}
+          <td>{{ human_bytes(value|int) }} ({{ value }} bytes)</td>
+        {% else %}
+          <td>{{ value }}</td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted">Also written to <code>reports/database_summary.json</code>.</p>
+</div>
+{% endblock %}

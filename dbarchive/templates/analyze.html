@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Analyze for Archival{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Analyze database for archival</h2>
+  <table>
+    <thead><tr><th>Table</th><th>Status</th><th>Archive column</th><th>Reason</th></tr></thead>
+    <tbody>
+    {% for item in report %}
+      <tr>
+        <td>{{ item.name }}</td>
+        <td><span class="badge {{ item.status }}">{{ item.status }}</span></td>
+        <td>{{ item.archive_column or 'n/a' }}</td>
+        <td class="muted">{{ item.reason }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4" class="muted">No tables found.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

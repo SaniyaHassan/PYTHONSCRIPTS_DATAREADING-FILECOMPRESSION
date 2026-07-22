@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Archive Run Result{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Processed {{ summary.processed }} tables</h2>
+
+  <h3>Archived <span class="badge eligible">{{ summary.archived|length }}</span></h3>
+  {% if summary.archived %}
+    <table>
+      <thead><tr><th>Table</th><th>Batch ID</th><th>Rows</th></tr></thead>
+      <tbody>
+      {% for rec in summary.archived %}
+        <tr><td>{{ rec.source_table }}</td><td>{{ rec.batch_id }}</td><td>{{ rec.rows }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">none</p>
+  {% endif %}
+
+  <h3>Skipped <span class="badge skipped">{{ summary.skipped|length }}</span></h3>
+  {% if summary.skipped %}
+    <table>
+      <thead><tr><th>Table</th><th>Reason</th></tr></thead>
+      <tbody>
+      {% for name, reason in summary.skipped %}
+        <tr><td>{{ name }}</td><td class="muted">{{ reason }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">none</p>
+  {% endif %}
+
+  <h3>Failed <span class="badge failed">{{ summary.failed|length }}</span></h3>
+  {% if summary.failed %}
+    <table>
+      <thead><tr><th>Table</th><th>Reason</th></tr></thead>
+      <tbody>
+      {% for name, reason in summary.failed %}
+        <tr><td>{{ name }}</td><td class="muted">{{ reason }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">none</p>
+  {% endif %}
+
+  <p class="muted">Also written to <code>reports/archive_run_summary.txt</code>.</p>
+  <a class="button" href="{{ url_for('archive') }}">Run again</a>
+</div>
+{% endblock %}

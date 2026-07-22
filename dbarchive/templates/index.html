@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Welcome</h2>
+  <p class="muted">This is the same archival service as the CLI menu, in a browser. Pick a workflow below.</p>
+  <div class="grid">
+    <a class="button" href="{{ url_for('summary') }}">Database Summary Report</a>
+    <a class="button" href="{{ url_for('detailed') }}">Detailed Database Report</a>
+    <a class="button" href="{{ url_for('analyze') }}">Analyze for Archival</a>
+    <a class="button" href="{{ url_for('archive') }}">Export &amp; Archive</a>
+    <a class="button" href="{{ url_for('history') }}">View Archive History</a>
+    <a class="button" href="{{ url_for('restore_menu') }}">Restore Archived Data</a>
+    <a class="button" href="{{ url_for('configuration') }}">Configuration</a>
+  </div>
+</div>
+{% endblock %}

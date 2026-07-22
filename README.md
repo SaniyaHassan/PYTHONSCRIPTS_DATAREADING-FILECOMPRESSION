@@ -1,13 +1,15 @@
-# Database Archival & Compression CLI
+# Database Archival & Compression CLI + Web GUI
 
-A single interactive CLI menu application for database archival, export, compression, cataloging, and restore. It supports four real database backends — **Microsoft SQL Server, PostgreSQL, MySQL, and SQLite** — plus a seeded in-memory SQLite **demo** backend for evaluation and tests. Point it at whichever engine your server runs; behavior above the connection layer is identical for all of them.
+An interactive application for database archival, export, compression, cataloging, and restore — usable either as a **CLI menu** (`app.py`) or a **browser-based GUI** (`webapp.py`). Both are two faces of the same `dbarchive` library, so they support the same four real database backends — **Microsoft SQL Server, PostgreSQL, MySQL, and SQLite** — plus a seeded in-memory SQLite **demo** backend for evaluation and tests. Point either one at whichever engine your server runs; behavior above the connection layer is identical for all of them.
 
 The application is fully automatic: it discovers every archivable table and its best timestamp column itself. There is no "source table" to configure — you point it at a database and it figures out what to archive.
 
 ## Project structure
 
 - `app.py` – interactive CLI entry point
+- `webapp.py` – browser-based GUI entry point (same backend, served over HTTP with Flask)
 - `dbarchive/` – library package with config, database backends, inspection, analysis, archiving, cataloging, and restore logic
+- `dbarchive/web.py` – the Flask app powering `webapp.py`; `dbarchive/templates/` and `dbarchive/static/` hold its pages and stylesheet
 - `sample_config.json` – starter configuration for the demo (SQLite) backend
 - `sqlserver_config.json` – starter configuration for the SQL Server backend (e.g. the `ArchiveTest` database)
 - `postgres_config.json` / `mysql_config.json` / `sqlite_config.json` – written on demand when you save answers from the interactive connection wizard
@@ -335,6 +337,37 @@ Every restore — single or bulk — goes through the same checksum gate: a batc
 
 ---
 
+## Web GUI
+
+`webapp.py` is a browser-based alternative to the CLI menu. It loads the config and connects to the database exactly the same way `app.py` does, then serves the same reports, analysis, archive, history, and restore workflows as web pages instead of a terminal menu — nothing about the underlying archival/compression/restore logic is different between the two.
+
+Run it the same way you'd run the CLI, with the same flags:
+
+```bash
+python webapp.py --config sqlserver_config.json
+python webapp.py --backend demo --config sample_config.json
+```
+
+With no `--backend`/`--config` flags it asks which engine you're connecting to in the terminal first (same wizard as `app.py`), then starts the web server once it has a connection.
+
+By default the server only listens on `127.0.0.1` (this machine only). To reach it from your own laptop's browser after `ssh`-ing into the server, either bind it to all interfaces:
+
+```bash
+python webapp.py --config sqlserver_config.json --host 0.0.0.0 --port 5000
+```
+
+then open `http://<server_ip>:5000/` in a browser (make sure that port is allowed through any firewall/security group) — or, more securely, leave it on `127.0.0.1` and forward the port over SSH instead:
+
+```bash
+ssh -L 5000:localhost:5000 username@server_ip
+```
+
+then open `http://localhost:5000/` on your own machine. `--dry-run` and `--verbose` work the same as they do for `app.py`.
+
+The pages mirror the CLI menu options 1–7 (summary/detailed reports, analyze, export & archive, archive history, restore, configuration), including the same confirmation step before any bulk restore actually runs. Reports are still written to `reports_location` and logs to `log_dir` just as they are from the CLI.
+
+Flask's built-in server prints a "development server" warning — that's expected for a small internal tool like this one; put a real WSGI server (gunicorn, waitress, etc.) in front of it if you ever need to expose it beyond trusted users on your own network.
+
 ## Testing
 
 Run the test suite with:
@@ -345,7 +378,7 @@ python -m pytest tests -q
 
 ## Notes
 
-- This project is currently a CLI-only application; there is no web server component.
+- Both `app.py` (CLI) and `webapp.py` (browser GUI, see [Web GUI](#web-gui)) are front ends over the same `dbarchive` library — pick whichever fits how you work; there's no functional difference between them.
 - `sample_config.json` and `sqlserver_config.json` are starting points, not production configurations — replace the credentials before real use.
 - Each non-SQLite backend requires its own driver (see Step 4); drivers are imported lazily, so a missing one only matters when that engine is selected.
 - Do not modify binaries, deployment files, or existing application logs.

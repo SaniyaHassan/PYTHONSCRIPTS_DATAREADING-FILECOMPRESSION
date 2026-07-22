@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% import "_batch_table.html" as bt %}
+{% block title %}Restore by Batch ID{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Restorable batches</h2>
+  {{ bt.batch_table(batches, human_bytes) }}
+</div>
+
+<div class="card">
+  <h2>Restore one batch by Batch ID</h2>
+  <form method="post">
+    <label>
+      Batch ID
+      <input type="text" name="batch_id" placeholder="20260420-Customers-ab12cd34" required>
+    </label>
+    <label>
+      Restore mode
+      <select name="mode">
+        {% for m in modes %}
+          <option value="{{ m }}">{{ m }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Created date filter (optional)
+      <input type="text" name="created_date" placeholder="YYYY-MM-DD (leave blank for all rows)">
+    </label>
+    <button type="submit">Restore</button>
+  </form>
+</div>
+
+{% if result %}
+<div class="card">
+  <h2>Result</h2>
+  <p><span class="badge {{ result.status }}">{{ result.status }}</span> {{ result.detail }}</p>
+</div>
+{% endif %}
+{% endblock %}

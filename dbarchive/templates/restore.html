@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Restore Archived Data{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Restore archived data</h2>
+  <div class="menu-links">
+    <a class="button" href="{{ url_for('restore_single') }}">Restore one batch by Batch ID</a>
+    <a class="button" href="{{ url_for('restore_data_date') }}">Restore data by the date it was created</a>
+    <a class="button" href="{{ url_for('restore_before') }}">Restore all batches archived before a date</a>
+    <a class="button" href="{{ url_for('restore_all_route') }}">Restore all archived files</a>
+  </div>
+</div>
+{% endblock %}

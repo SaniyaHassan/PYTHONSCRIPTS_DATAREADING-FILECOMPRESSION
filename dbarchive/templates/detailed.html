@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Detailed Database Report{% endblock %}
+{% block content %}
+<h2>Detailed database report</h2>
+{% for table in tables %}
+<div class="card">
+  <h2>{{ table.name }} <span class="muted">({{ table.row_count }} rows)</span></h2>
+  <table>
+    <thead><tr><th>Column</th><th>Type</th><th>Nullable</th><th>Temporal</th></tr></thead>
+    <tbody>
+    {% for column in table.columns %}
+      <tr>
+        <td>{{ column.name }}</td>
+        <td>{{ column.data_type }}</td>
+        <td>{{ column.nullable }}</td>
+        <td>{{ column.is_temporal }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card"><p class="muted">No tables found.</p></div>
+{% endfor %}
+<p class="muted">Also written to <code>reports/database_details.json</code>.</p>
+{% endblock %}

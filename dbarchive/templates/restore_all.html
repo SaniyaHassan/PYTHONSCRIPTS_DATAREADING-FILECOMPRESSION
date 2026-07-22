@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% import "_batch_table.html" as bt %}
+{% block title %}Restore All Archives{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Restore all archived files</h2>
+  <h3>All restorable batches ({{ matches|length }})</h3>
+  {{ bt.batch_table(matches, human_bytes) }}
+  {% if matches and not results %}
+  <form method="post">
+    <label>
+      Restore mode
+      <select name="mode">
+        {% for m in modes %}
+          <option value="{{ m }}" {% if m == mode %}selected{% endif %}>{{ m }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <input type="hidden" name="confirm" value="1">
+    <button type="submit" class="danger">Confirm restore of {{ matches|length }} batch(es)</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if results is not none %}
+<div class="card">
+  <h2>Results</h2>
+  <table>
+    <thead><tr><th>Batch ID</th><th>Status</th><th>Detail / Error</th></tr></thead>
+    <tbody>
+    {% for batch_id, result, error in results %}
+      <tr>
+        <td><code>{{ batch_id }}</code></td>
+        {% if error %}
+          <td><span class="badge failed">FAILED</span></td>
+          <td>{{ error }}</td>
+        {% else %}
+          <td><span class="badge {{ result.status }}">{{ result.status }}</span></td>
+          <td>{{ result.detail }}</td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

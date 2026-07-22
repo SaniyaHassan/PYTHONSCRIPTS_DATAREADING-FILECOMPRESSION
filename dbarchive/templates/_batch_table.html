@@ -1,0 +1,21 @@
+{% macro batch_table(records, human_bytes) %}
+{% if records %}
+<table>
+  <thead><tr><th>Batch ID</th><th>Table</th><th>Rows</th><th>Size</th><th>Status</th><th>Created</th></tr></thead>
+  <tbody>
+  {% for rec in records %}
+    <tr>
+      <td><code>{{ rec.batch_id }}</code></td>
+      <td>{{ rec.source_table }}</td>
+      <td>{{ rec.rows }}</td>
+      <td>{{ human_bytes(rec.gz_bytes) }}</td>
+      <td><span class="badge {{ rec.status }}">{{ rec.status }}</span></td>
+      <td>{{ rec.created_at }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">(no matching batches)</p>
+{% endif %}
+{% endmacro %}

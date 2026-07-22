@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Export &amp; Archive{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Export and archive database</h2>
+  <p class="muted">Scans every eligible table and archives rows older than the threshold below.</p>
+  <form method="post">
+    <label>
+      Archive threshold in days
+      <input type="number" name="threshold_days" value="{{ default_threshold }}" min="0" required>
+    </label>
+    <label class="checkbox-row">
+      <input type="checkbox" name="delete_source">
+      Delete source rows after archive
+    </label>
+    <button type="submit">Run archive</button>
+  </form>
+</div>
+{% endblock %}

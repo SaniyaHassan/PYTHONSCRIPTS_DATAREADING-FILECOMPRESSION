@@ -1,6 +1,9 @@
 # Test framework — required.
 pytest>=8.0.0
 
+# Web GUI (webapp.py) — required. The original CLI menu (app.py) does not need it.
+Flask>=3.0.0
+
 # Database drivers are OPTIONAL and per-engine. The SQLite backends (demo and
 # real file) and the full test suite need nothing beyond the Python standard
 # library, so `pip install -r requirements.txt` works with zero drivers.

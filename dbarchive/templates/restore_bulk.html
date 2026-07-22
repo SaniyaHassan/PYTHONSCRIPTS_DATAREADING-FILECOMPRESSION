@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% import "_batch_table.html" as bt %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>{{ title }}</h2>
+  <form method="post" action="{{ action_url }}">
+    <label>
+      {{ date_label }} (YYYY-MM-DD)
+      <input type="text" name="data_date" value="{{ date_value }}" placeholder="YYYY-MM-DD" required>
+    </label>
+    <label>
+      Restore mode
+      <select name="mode">
+        {% for m in modes %}
+          <option value="{{ m }}" {% if m == mode %}selected{% endif %}>{{ m }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Preview affected batches</button>
+  </form>
+</div>
+
+{% if matches is not none %}
+<div class="card">
+  <h2>Affected batches ({{ matches|length }})</h2>
+  {{ bt.batch_table(matches, human_bytes) }}
+  {% if matches and not results %}
+  <form method="post" action="{{ action_url }}">
+    <input type="hidden" name="data_date" value="{{ date_value }}">
+    <input type="hidden" name="mode" value="{{ mode }}">
+    <input type="hidden" name="confirm" value="1">
+    <button type="submit" class="danger">Confirm restore of {{ matches|length }} batch(es)</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if results is not none %}
+<div class="card">
+  <h2>Results</h2>
+  <table>
+    <thead><tr><th>Batch ID</th><th>Status</th><th>Detail / Error</th></tr></thead>
+    <tbody>
+    {% for batch_id, result, error in results %}
+      <tr>
+        <td><code>{{ batch_id }}</code></td>
+        {% if error %}
+          <td><span class="badge failed">FAILED</span></td>
+          <td>{{ error }}</td>
+        {% else %}
+          <td><span class="badge {{ result.status }}">{{ result.status }}</span></td>
+          <td>{{ result.detail }}</td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

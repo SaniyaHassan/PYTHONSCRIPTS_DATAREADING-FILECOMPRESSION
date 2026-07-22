@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% import "_batch_table.html" as bt %}
+{% block title %}Archive History{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Archive history</h2>
+  {{ bt.batch_table(records, human_bytes) }}
+  <p class="muted">Also written to <code>reports/archive_history.txt</code>.</p>
+</div>
+{% endblock %}

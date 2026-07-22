@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Configuration{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Active configuration</h2>
+  <table>
+    <tbody>
+    {% for key, value in config.items() %}
+      <tr><th>{{ key }}</th><td>{{ value }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

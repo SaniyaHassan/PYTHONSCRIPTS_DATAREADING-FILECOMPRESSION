@@ -22,6 +22,9 @@ class _FakeDB(Database):
     def query(self, sql, params=()):  # pragma: no cover - not used
         return []
 
+    def query_stream(self, sql, params=(), batch_size=2000):  # pragma: no cover - not used
+        return iter(())
+
     def execute(self, sql, params=()):  # pragma: no cover - not used
         return 0
 

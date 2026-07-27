@@ -1,8 +1,55 @@
 # Database Archival & Compression CLI + Web GUI
 
-An interactive application for database archival, export, compression, cataloging, and restore — usable either as a **CLI menu** (`app.py`) or a **browser-based GUI** (`webapp.py`). Both are two faces of the same `dbarchive` library, so they support the same four real database backends — **Microsoft SQL Server, PostgreSQL, MySQL, and SQLite** — plus a seeded in-memory SQLite **demo** backend for evaluation and tests. Point either one at whichever engine your server runs; behavior above the connection layer is identical for all of them.
+An interactive application for database archival, export, compression, cataloging, and restore — usable either as a **CLI menu** (`app.py`) or a **browser-based GUI** (`webapp.py`). Both are two faces of the same `dbarchive` library, so they support the same four real database backends — **Microsoft SQL Server, PostgreSQL, MySQL, and SQLite** — plus a seeded SQLite **demo** backend (a small hospital-style `patients`/`visits` schema, auto-created on first run) for evaluation and tests. Point either one at whichever engine your server runs; behavior above the connection layer is identical for all of them.
 
 The application is fully automatic: it discovers every archivable table and its best timestamp column itself. There is no "source table" to configure — you point it at a database and it figures out what to archive.
+
+---
+
+## Quick Start — run the whole system in under a minute (no database needed)
+
+This is the fastest way to see every part of the system working end to end: the CLI, the web GUI, archiving, and restoring — all against a self-contained, seeded `demo` SQLite database (a small hospital-style schema with `patients` and `visits` tables). No SQL Server/PostgreSQL/MySQL install, no credentials, nothing to configure.
+
+```bash
+# 1. From the project root, create and activate a virtual environment
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+
+# 2. Install dependencies (Flask + pytest; no DB drivers needed for the demo)
+pip install -r requirements.txt
+
+# 3. Run the automated test suite — confirms the library itself is healthy
+python -m pytest tests -q
+# Expect: "102 passed" and no failures/errors.
+```
+
+**Try the CLI menu:**
+
+```bash
+python app.py --backend demo --config sample_config.json
+```
+
+Walk the menu in order to see the whole pipeline work:
+
+1. `1` — View Database Summary Report (shows `patients` and `visits` with row counts)
+2. `3` — Analyze Database for Archival (both tables come back `eligible`)
+3. `4` — Export and Archive Database (accept the default threshold; answer `n` to "Delete source rows?" the first time, so you keep the data to explore restore)
+4. `5` — View Archive History (copy a Batch ID from the output)
+5. `6` — Restore Archived Data → restore that batch in `verify` mode (checksum-only, always safe to try)
+6. `7` — Configuration (inspect the active config, password masked)
+7. `9` — Exit (`8` is Help, printed inline)
+
+**Try the web GUI** (same backend, same data, browser instead of terminal):
+
+```bash
+python webapp.py --backend demo --config sample_config.json --port 5000
+```
+
+Then open **http://127.0.0.1:5000/** in a browser and click through, in this order: **Summary → Detailed → Analyze → Archive → History → Restore**. Every page should load without error; the Archive and Restore pages are forms — submit them to see the result page. See [Web GUI](#web-gui) below for a page-by-page description of what each one does.
+
+Stop either one with `Ctrl+C`. Because the demo database is a real SQLite file (`demo.sqlite`, created next to `app.py`/`webapp.py` on first run — see [Notes](#notes)), state persists between the CLI and GUI runs and across restarts: archive it with the CLI, then open the GUI and its History page will show the same batch. Delete `demo.sqlite` (or just re-run — a missing `patients` table is auto-reseeded) any time you want a clean slate.
+
+Once this works, move on to **Step 1** below to point the app at a real database instead of the demo.
 
 ## Project structure
 
@@ -261,13 +308,15 @@ python app.py --backend demo --config sample_config.json
 ## Step 6: Menu options explained
 
 ```
-1. View Database Summary Report
-2. View Detailed Database Report
+1. Database Summary Report
+2. Detailed Database Report
 3. Analyze Database for Archival
 4. Export and Archive Database
 5. View Archive History
 6. Restore Archived Data
-7. Inspect Active Configuration
+7. Configuration
+8. Help
+9. Exit
 ```
 
 **1) View Database Summary Report** – high-level summary: table count, row counts, sizes.
@@ -312,7 +361,7 @@ If a table fails partway through (e.g. a locked table, a transient connection er
 **5) View Archive History** – renders each archive as a labeled block, with the **Batch ID on its own clearly labeled line** so you can read and copy it before typing one in:
 
 ```
-Batch ID : 20260420-Customers-ab12cd34
+Batch ID : 20260420150312_ab12cd34ef56gh78
   Table    : Customers
   Rows     : 812
   Size     : 45.2 KB
@@ -320,20 +369,34 @@ Batch ID : 20260420-Customers-ab12cd34
   Created  : 2026-04-20T03:00:00
 ```
 
+(the Batch ID itself is `<archived-at timestamp>_<16-hex-char random suffix>`, with no table name or dashes in it — copy it exactly as printed)
+
 **6) Restore Archived Data** – opens a small submenu:
 
 ```
 6. Restore Archived Data
    1) Restore one batch by Batch ID
-   2) Restore all batches archived before a date
+   2) Restore the data that was in the database on a given date
+   3) Restore all batches archived before a date
+   4) Restore all archived files
 ```
 
-- **Restore one batch** lists the restorable (ACTIVE) batches first so you can copy a Batch ID, then asks for the batch id, a restore mode (`verify` / `csv` / `temp-table` / `database`), and an optional created-date filter.
-- **Restore all before a date** asks for a cutoff date and a restore mode, shows the batches that will be affected, asks for confirmation, then restores each one. It keeps going past any single batch's failure and prints a per-batch result plus a final `X restored, Y failed, Z skipped` summary.
+Every restore mode — `verify` (checksum only, no writes), `csv` (decompress to `exports_location`), `temp-table` (load into a fresh `<table>_restore_<batch>` table), `database` (load back into the live source table) — is available from all four submenu options.
 
-Every restore — single or bulk — goes through the same checksum gate: a batch whose archive file fails its checksum is marked `CORRUPTED` and never replayed into a live table.
+- **1) Restore one batch by Batch ID** lists the restorable (ACTIVE) batches first so you can copy a Batch ID, then asks for the batch id, a restore mode, and an optional created-date filter.
+- **2) Restore by data date** restores whatever was in the source database on a given day — it reads the data's own clock (`start_ts`/`end_ts` recorded at archive time), finds every batch spanning that day, and replays only that day's rows.
+- **3) Restore all before a date** is keyed off when the archive was *written* (`created_at`), not the data's own date — every ACTIVE batch archived before the cutoff, restored whole.
+- **4) Restore all archived files** restores every ACTIVE batch there is, whole, no date filter at all.
 
-**7) Inspect Active Configuration** – prints the currently loaded config (with the password masked).
+Options 2–4 show the batches that will be affected, ask for confirmation, then restore each one. They keep going past any single batch's failure and print a per-batch result plus a final `X restored, Y failed (of N batches)` summary — one bad batch never aborts the rest of the run.
+
+Every restore — single or bulk — goes through the same checksum gate: a batch whose archive file fails its checksum is marked `CORRUPTED` and never replayed into a live table. A `database`-mode restore that collides with rows already sitting in the source table (e.g. you archived without deleting the source, then tried to restore it back) is also caught cleanly — that batch is reported as `FAILED` with the underlying error, and the transaction is rolled back; it never leaves the table half-written or crashes the run.
+
+**7) Configuration** – prints the currently loaded config (with the password masked).
+
+**8) Help** – prints a one-line reminder of what the menu options do.
+
+**9) Exit** – quits the CLI.
 
 ---
 
@@ -364,7 +427,28 @@ ssh -L 5000:localhost:5000 username@server_ip
 
 then open `http://localhost:5000/` on your own machine. `--dry-run` and `--verbose` work the same as they do for `app.py`.
 
-The pages mirror the CLI menu options 1–7 (summary/detailed reports, analyze, export & archive, archive history, restore, configuration), including the same confirmation step before any bulk restore actually runs. Reports are still written to `reports_location` and logs to `log_dir` just as they are from the CLI.
+Reports are still written to `reports_location` and logs to `log_dir` just as they are from the CLI — every page write is the exact same library call the matching CLI menu option makes, just rendered as HTML instead of printed.
+
+### Page-by-page walkthrough
+
+| Page | URL | CLI equivalent | What it does |
+|---|---|---|---|
+| Home | `/` | — | Landing page with a link to every other page. |
+| Summary | `/summary` | Menu `1` | High-level report: table count, row counts, sizes. |
+| Detailed | `/detailed` | Menu `2` | Full schema per table — columns, types, nullability. |
+| Analyze | `/analyze` | Menu `3` | Scans every table, shows `eligible` / `skipped` with the chosen timestamp column and reason. |
+| Archive | `/archive` (GET shows the form, POST runs it) | Menu `4` | Enter a threshold in days and whether to delete source rows, then archives every eligible table and shows a processed/archived/skipped/failed summary. |
+| History | `/history` | Menu `5` | Every archive batch ever recorded, with its Batch ID, table, rows, size, status, and created-at timestamp. |
+| Configuration | `/configuration` | Menu `7` | The active config, password masked. |
+| Restore menu | `/restore` | Menu `6` | Links to the four restore pages below. |
+| Restore one batch | `/restore/single` | Restore submenu `1` | Lists restorable (ACTIVE) batches, then restores one by Batch ID in your chosen mode, with an optional created-date filter. |
+| Restore by data date | `/restore/data-date` | Restore submenu `2` | Restores whatever was in the source database on a given day (matched on the data's own timestamp column), across every batch that spans that day. |
+| Restore before a date | `/restore/before-date` | Restore submenu `3` | Restores every ACTIVE batch *archived* (written) before a cutoff date, whole. |
+| Restore all | `/restore/all` | Restore submenu `4` | Restores every ACTIVE batch there is, whole. |
+
+The four restore pages share the same **verify / csv / temp-table / database** mode choice as the CLI, and the same two-step flow for bulk restores: submitting the form first shows you exactly which batches match, and only submitting again with the confirmation checkbox ticked actually restores them. A checksum failure marks a batch `CORRUPTED` and refuses to restore it; a `database`-mode restore that collides with rows already in the source table is caught, rolled back, and reported per-batch as `FAILED` with the underlying error — it never crashes the page.
+
+Any input error (bad batch id, missing date, a failed restore, etc.) is shown as a red flash banner at the top of the page you were on, not a raw error page.
 
 Flask's built-in server prints a "development server" warning — that's expected for a small internal tool like this one; put a real WSGI server (gunicorn, waitress, etc.) in front of it if you ever need to expose it beyond trusted users on your own network.
 
@@ -376,10 +460,27 @@ Run the test suite with:
 python -m pytest tests -q
 ```
 
+All 102 tests should pass with zero failures on a clean checkout with only `requirements.txt` installed (no database driver needed — the tests run entirely against the SQLite-backed demo database).
+
+### Verifying the web GUI has no errors
+
+With the server running (`python webapp.py --backend demo --config sample_config.json --port 5000`), every page should return `200 OK` and never a `500 Internal Server Error`. A quick way to sanity-check every GET page at once from another terminal:
+
+```bash
+for path in / /summary /detailed /analyze /archive /history /configuration \
+            /restore /restore/single /restore/data-date /restore/before-date /restore/all; do
+  code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:5000${path}")
+  echo "$path -> $code"
+done
+```
+
+Every line should read `200`. If a page ever does error, the terminal running `webapp.py` prints the full traceback (and it's also written to `log_dir`) — routine input mistakes (bad batch id, missing date, a restore that collides with existing rows) are caught and shown as a flash message instead, so a real traceback there means an actual bug worth reporting, not a user-error redirect.
+
 ## Notes
 
 - Both `app.py` (CLI) and `webapp.py` (browser GUI, see [Web GUI](#web-gui)) are front ends over the same `dbarchive` library — pick whichever fits how you work; there's no functional difference between them.
 - `sample_config.json` and `sqlserver_config.json` are starting points, not production configurations — replace the credentials before real use.
 - Each non-SQLite backend requires its own driver (see Step 4); drivers are imported lazily, so a missing one only matters when that engine is selected.
+- The `demo` backend writes its data to the SQLite file named in `sample_config.json`'s `database` field (`demo.sqlite` by default), created next to `app.py`/`webapp.py` on first run and reused on every run after — the `patients`/`visits` schema is (re)seeded automatically only when that file doesn't already have a `patients` table, so your demo archives and restores persist across restarts. Delete the file for a clean slate.
 - Do not modify binaries, deployment files, or existing application logs.
 - The service is intentionally isolated in this project folder and uses only the configured export/archive directories.

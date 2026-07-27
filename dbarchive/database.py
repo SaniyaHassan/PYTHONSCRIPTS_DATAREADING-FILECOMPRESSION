@@ -499,7 +499,10 @@ def make_database(cfg: Config) -> Database:
     """Return the backend named by ``cfg['backend']``."""
     backend = cfg.get_str("backend")
     if backend == "demo":
-        return SqliteDemoDatabase(cfg.get_str("database"))
+        db = SqliteDemoDatabase(cfg.get_str("database"))
+        if not db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='patients'"):
+            db.seed_demo()
+        return db
     if backend == "sqlite":
         return SqliteDatabase(cfg.get_str("database"))
     if backend == "sqlserver":
